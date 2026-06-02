@@ -1,0 +1,1421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Image Tools — SK Tools</title>
+  <meta name="description" content="Resize, compress, and convert images between PNG, JPG, WebP, and AVIF — entirely in your browser. Batch-ready, privacy-first." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%232563eb'/%3E%3Ctext x='50' y='66' font-family='Inter,sans-serif' font-size='52' font-weight='800' fill='white' text-anchor='middle'%3ESK%3C/text%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/sktools.css" />
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { 50: '#eff6ff', 100: '#dbeafe', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8', 800: '#1e40af' }
+          },
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Page-specific */
+    .crumb a { color: var(--ink-500); }
+    .crumb a:hover { color: var(--brand-700); }
+    .crumb .sep { color: var(--ink-300); margin: 0 .4rem; }
+
+    /* Segmented control */
+    .seg {
+      display: inline-flex;
+      padding: 4px;
+      background: var(--ink-100);
+      border-radius: 0.75rem;
+      gap: 2px;
+    }
+    .seg button {
+      padding: 0.45rem 0.85rem;
+      border-radius: 0.55rem;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ink-500);
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      transition: all .15s ease;
+      white-space: nowrap;
+    }
+    .seg button:hover { color: var(--ink-700); }
+    .seg button.active {
+      background: white;
+      color: var(--brand-700);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
+
+    /* Format pills */
+    .pill-group { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+    .pill {
+      padding: 0.4rem 0.85rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--ink-700);
+      background: white;
+      border: 1px solid var(--ink-300);
+      cursor: pointer;
+      transition: all .15s ease;
+    }
+    .pill:hover { border-color: var(--brand-500); color: var(--brand-700); }
+    .pill.active {
+      background: linear-gradient(135deg, var(--brand-600), var(--brand-700));
+      color: white;
+      border-color: transparent;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+    }
+
+    /* Inputs */
+    .ctrl-input {
+      width: 100%;
+      padding: 0.55rem 0.75rem;
+      border-radius: 0.6rem;
+      border: 1px solid var(--ink-300);
+      font-size: 0.875rem;
+      background: white;
+      transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    .ctrl-input:focus {
+      outline: none;
+      border-color: var(--brand-500);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+    }
+    .ctrl-label {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--ink-500);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 0.3rem;
+    }
+
+    /* Quality slider */
+    input[type="range"].q-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      background: var(--ink-100);
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"].q-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 18px; height: 18px;
+      border-radius: 50%;
+      background: var(--brand-600);
+      cursor: pointer;
+      border: 3px solid white;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.35);
+    }
+    input[type="range"].q-slider::-moz-range-thumb {
+      width: 18px; height: 18px;
+      border-radius: 50%;
+      background: var(--brand-600);
+      cursor: pointer;
+      border: 3px solid white;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.35);
+    }
+
+    /* Thumbnail tiles */
+    .thumb-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 1rem;
+    }
+    @media (max-width: 640px) {
+      .thumb-grid { grid-template-columns: repeat(2, 1fr); gap: 0.65rem; }
+    }
+    .thumb {
+      background: white;
+      border-radius: 1rem;
+      border: 1px solid var(--ink-100);
+      overflow: hidden;
+      transition: all .2s ease;
+      display: flex;
+      flex-direction: column;
+      cursor: pointer;
+      position: relative;
+    }
+    .thumb:hover {
+      transform: translateY(-2px);
+      border-color: var(--brand-500);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+    }
+    .thumb-preview {
+      aspect-ratio: 1 / 1;
+      background:
+        linear-gradient(45deg, #f1f5f9 25%, transparent 25%),
+        linear-gradient(-45deg, #f1f5f9 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #f1f5f9 75%),
+        linear-gradient(-45deg, transparent 75%, #f1f5f9 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+      background-color: white;
+      position: relative;
+      overflow: hidden;
+    }
+    .thumb-preview img {
+      width: 100%; height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .thumb-meta {
+      padding: 0.7rem 0.85rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      flex: 1;
+    }
+    .thumb-name {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ink-700);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .thumb-dims {
+      font-size: 0.72rem;
+      color: var(--ink-500);
+      font-variant-numeric: tabular-nums;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.18rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.68rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .badge-orig { background: var(--ink-100); color: var(--ink-700); }
+    .badge-smaller { background: #dcfce7; color: #15803d; }
+    .badge-larger { background: #fee2e2; color: #b91c1c; }
+    .badge-same { background: #fef3c7; color: #92400e; }
+
+    .thumb-actions {
+      display: flex;
+      gap: 4px;
+      padding: 0 0.85rem 0.7rem;
+    }
+    .icon-btn {
+      flex: 1;
+      padding: 0.45rem;
+      border-radius: 0.5rem;
+      background: var(--ink-50);
+      border: 1px solid var(--ink-100);
+      cursor: pointer;
+      color: var(--ink-700);
+      font-size: 0.72rem;
+      font-weight: 600;
+      transition: all .12s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.3rem;
+    }
+    .icon-btn:hover { background: white; border-color: var(--brand-500); color: var(--brand-700); }
+    .icon-btn.danger:hover { border-color: var(--danger); color: var(--danger); background: #fef2f2; }
+    .icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* Processing overlay on tile */
+    .thumb-status {
+      position: absolute;
+      top: 6px; right: 6px;
+      padding: 0.18rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.65rem;
+      font-weight: 700;
+      background: white;
+      color: var(--ink-500);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      z-index: 2;
+    }
+    .thumb-status.ready { color: #15803d; background: #dcfce7; }
+    .thumb-status.processing { color: #1d4ed8; background: #dbeafe; }
+    .thumb-status.error { color: #b91c1c; background: #fee2e2; }
+
+    /* Full-page drop overlay */
+    .drop-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(37, 99, 235, 0.08);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      z-index: 90;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .drop-overlay.show { display: flex; }
+    .drop-overlay-inner {
+      background: white;
+      border: 3px dashed var(--brand-600);
+      border-radius: 1.5rem;
+      padding: 3rem 4rem;
+      text-align: center;
+      box-shadow: 0 20px 60px rgba(37, 99, 235, 0.25);
+    }
+
+    /* Modal */
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+    }
+    .modal-bg.show { display: flex; animation: fadeIn 0.2s ease; }
+    .modal {
+      background: white;
+      border-radius: 1.25rem;
+      width: 100%;
+      max-width: 980px;
+      max-height: 92vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 30px 80px rgba(0,0,0,0.4);
+    }
+    .modal-head {
+      padding: 1rem 1.25rem;
+      border-bottom: 1px solid var(--ink-100);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    .modal-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1.25rem;
+    }
+    .close-x {
+      width: 32px; height: 32px;
+      border-radius: 0.5rem;
+      background: var(--ink-100);
+      border: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink-700);
+      transition: all .12s ease;
+    }
+    .close-x:hover { background: var(--ink-300); }
+
+    /* Compare slider */
+    .compare {
+      position: relative;
+      width: 100%;
+      border-radius: 0.75rem;
+      overflow: hidden;
+      background:
+        linear-gradient(45deg, #f1f5f9 25%, transparent 25%),
+        linear-gradient(-45deg, #f1f5f9 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #f1f5f9 75%),
+        linear-gradient(-45deg, transparent 75%, #f1f5f9 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+      background-color: white;
+      user-select: none;
+      touch-action: none;
+    }
+    .compare img {
+      display: block;
+      width: 100%;
+      height: auto;
+      max-height: 60vh;
+      object-fit: contain;
+    }
+    .compare .after-wrap {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      clip-path: inset(0 0 0 50%);
+    }
+    .compare .after-wrap img { width: 100%; }
+    .compare .handle {
+      position: absolute;
+      top: 0; bottom: 0;
+      left: 50%;
+      width: 2px;
+      background: white;
+      box-shadow: 0 0 0 1px rgba(0,0,0,0.2);
+      transform: translateX(-50%);
+      cursor: ew-resize;
+    }
+    .compare .handle::after {
+      content: '⇆';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: white;
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--brand-700);
+      font-size: 1rem;
+      font-weight: 700;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    .compare-label {
+      position: absolute;
+      top: 12px;
+      padding: 0.25rem 0.6rem;
+      background: rgba(15, 23, 42, 0.78);
+      color: white;
+      font-size: 0.7rem;
+      font-weight: 700;
+      border-radius: 0.4rem;
+      pointer-events: none;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    /* Aspect lock indicator */
+    .dim-lock {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.78rem;
+      color: var(--ink-700);
+      cursor: pointer;
+      user-select: none;
+    }
+    .dim-lock input { accent-color: var(--brand-600); }
+
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.55rem 0;
+      border-bottom: 1px solid var(--ink-100);
+      font-size: 0.85rem;
+    }
+    .stat-row:last-child { border-bottom: none; }
+    .stat-row .k { color: var(--ink-500); }
+    .stat-row .v { font-weight: 700; color: var(--ink-900); font-variant-numeric: tabular-nums; }
+
+    /* Empty SVG color */
+    .empty-svg { color: var(--ink-300); }
+
+    /* Sticky control bar shadow on scroll */
+    .sticky-controls {
+      position: sticky;
+      top: 64px;
+      z-index: 30;
+    }
+
+    /* small fade for thumb additions */
+    .thumb { animation: fadeIn 0.3s ease both; }
+
+    /* Totals bar */
+    .totals {
+      position: sticky;
+      bottom: 0;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-top: 1px solid var(--ink-100);
+      padding: 0.85rem 1.25rem;
+      border-radius: 1rem 1rem 0 0;
+      margin: 0 -0.5rem;
+      box-shadow: 0 -8px 24px rgba(15, 23, 42, 0.06);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    /* Hide native file input */
+    .file-hidden { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+  </style>
+</head>
+<body class="font-sans bg-gradient-to-br from-slate-50 via-blue-50/40 to-indigo-50/30 min-h-screen text-slate-900">
+
+  <!-- Decorative background blobs -->
+  <div class="fixed inset-0 -z-10 overflow-hidden pointer-events-none">
+    <div class="absolute -top-32 -left-32 w-96 h-96 bg-brand-200/30 rounded-full blur-3xl"></div>
+    <div class="absolute top-1/2 -right-40 w-[36rem] h-[36rem] bg-indigo-200/25 rounded-full blur-3xl"></div>
+    <div class="absolute bottom-0 left-1/3 w-96 h-96 bg-sky-200/30 rounded-full blur-3xl"></div>
+  </div>
+
+  <!-- Nav -->
+  <nav class="sticky top-0 z-50 backdrop-blur-md bg-white/70 border-b border-slate-200/60">
+    <div class="max-w-6xl mx-auto px-6 py-3 flex items-center justify-between">
+      <a href="index.html" class="flex items-center gap-2.5 font-bold text-lg">
+        <span class="bg-gradient-to-br from-brand-500 to-brand-700 text-white w-9 h-9 rounded-xl flex items-center justify-center font-extrabold shadow-md shadow-brand-500/30">SK</span>
+        <span>Tools</span>
+      </a>
+      <div class="nav-pills hidden md:flex gap-0.5 text-sm font-medium">
+        <a href="pdf.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">PDF</a>
+        <a href="converter.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Video</a>
+        <a href="audio.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Audio</a>
+        <a href="image.html" class="px-3 py-2 rounded-lg bg-brand-50 text-brand-700 transition-colors">Image</a>
+        <a href="vcf.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">VCF</a>
+        <a href="brutes.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Brutes</a>
+        <a href="calculator.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Calc</a>
+        <a href="claude.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Claude</a>
+      </div>
+      <a href="https://shalomkarr.pages.dev/" target="_blank" rel="noopener" class="hidden sm:inline-flex btn-ghost text-xs">
+        Portfolio →
+      </a>
+    </div>
+  </nav>
+
+  <!-- Hero -->
+  <header class="max-w-6xl mx-auto px-6 pt-10 pb-6">
+    <nav class="crumb text-xs mb-4 fade-in">
+      <a href="index.html">Tools</a><span class="sep">›</span><span class="text-slate-700 font-semibold">Image Tools</span>
+    </nav>
+    <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight bg-gradient-to-br from-slate-900 via-slate-800 to-brand-700 bg-clip-text text-transparent fade-in">
+      Image Tools
+    </h1>
+    <p class="mt-3 text-base sm:text-lg text-slate-600 max-w-2xl fade-in">
+      Resize, compress, and convert between PNG, JPG, WebP, and AVIF. Batch-friendly, EXIF-stripping, and fast — all in your browser.
+    </p>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-6 pb-16">
+
+    <!-- Controls -->
+    <section class="card p-5 sm:p-6 mb-6 fade-in sticky-controls">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6">
+
+        <!-- Resize controls -->
+        <div class="lg:col-span-7">
+          <div class="flex items-center justify-between mb-3">
+            <span class="ctrl-label" style="margin:0">Resize</span>
+            <label class="dim-lock" title="Keep aspect ratio">
+              <input type="checkbox" id="aspectLock" checked />
+              <span>Lock aspect ratio</span>
+            </label>
+          </div>
+          <div class="seg mb-3" role="tablist" aria-label="Resize mode">
+            <button type="button" data-mode="none" class="active">No resize</button>
+            <button type="button" data-mode="dims">By dimensions</button>
+            <button type="button" data-mode="pct">By percentage</button>
+            <button type="button" data-mode="maxw">Max width</button>
+            <button type="button" data-mode="maxh">Max height</button>
+          </div>
+          <div id="resizeInputs" class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <!-- Filled by JS -->
+          </div>
+        </div>
+
+        <!-- Format + Quality -->
+        <div class="lg:col-span-5">
+          <span class="ctrl-label">Output format</span>
+          <div class="pill-group mb-4" id="formatPills">
+            <button type="button" class="pill active" data-fmt="same">Same</button>
+            <button type="button" class="pill" data-fmt="image/png">PNG</button>
+            <button type="button" class="pill" data-fmt="image/jpeg">JPG</button>
+            <button type="button" class="pill" data-fmt="image/webp">WebP</button>
+            <button type="button" class="pill" data-fmt="image/avif">AVIF</button>
+          </div>
+
+          <div id="qualityWrap">
+            <div class="flex items-center justify-between mb-2">
+              <span class="ctrl-label" style="margin:0">Quality</span>
+              <span class="text-xs font-semibold text-slate-700 tabular-nums"><span id="qVal">82</span>%</span>
+            </div>
+            <input type="range" min="1" max="100" value="82" class="q-slider" id="qSlider" />
+            <p class="text-[11px] text-slate-500 mt-1.5">Only applies to JPG / WebP / AVIF.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Actions -->
+      <div class="mt-5 pt-5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        <div class="text-xs text-slate-500 flex items-center gap-3">
+          <span class="inline-flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            EXIF stripped on processing
+          </span>
+          <span class="hidden sm:inline-flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Runs entirely in-browser
+          </span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="addMoreBtn" class="btn-ghost">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg>
+            Add images
+          </button>
+          <button type="button" id="clearBtn" class="btn-ghost" disabled>
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Clear
+          </button>
+          <button type="button" id="zipBtn" class="btn-ghost" disabled>
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Download ZIP
+          </button>
+          <button type="button" id="processBtn" class="btn-primary" disabled>
+            <span id="processLabel">Process all</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dropzone (visible when empty) -->
+    <section id="dropzone" class="dropzone p-10 sm:p-14 mb-6 text-center cursor-pointer fade-in">
+      <svg class="empty-svg mx-auto mb-4" width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <rect x="3" y="3" width="18" height="18" rx="2" ry="2" stroke-linecap="round"/>
+        <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor"/>
+        <polyline points="21 15 16 10 5 21" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <h3 class="text-lg font-bold text-slate-700 mb-1">Drop images here</h3>
+      <p class="text-sm text-slate-500 mb-4">or click to browse · PNG, JPG, WebP, GIF, BMP, AVIF</p>
+      <button type="button" id="browseBtn" class="btn-primary">Choose images</button>
+      <input type="file" id="fileInput" class="file-hidden" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif" multiple />
+    </section>
+
+    <!-- Progress -->
+    <div id="progressWrap" class="mb-5 hidden">
+      <div class="flex justify-between text-xs text-slate-600 mb-1.5 font-medium">
+        <span id="progressLabel">Processing…</span>
+        <span id="progressCount" class="tabular-nums">0 / 0</span>
+      </div>
+      <div class="progress-track"><div id="progressFill" class="progress-fill" style="width:0%"></div></div>
+    </div>
+
+    <!-- Thumbnails -->
+    <section id="grid" class="thumb-grid"></section>
+
+    <!-- Totals -->
+    <div id="totals" class="totals mt-6 hidden">
+      <div>
+        <div class="text-[11px] text-slate-500 font-semibold uppercase tracking-wide">Total savings</div>
+        <div class="text-lg font-extrabold tabular-nums" id="totalsText">—</div>
+      </div>
+      <div class="text-xs text-slate-500" id="totalsDetail">—</div>
+    </div>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200/60 bg-white/50 backdrop-blur-sm py-8">
+    <div class="max-w-6xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <p class="text-sm text-slate-500">
+        Built by <a href="https://shalomkarr.pages.dev/" class="text-brand-700 font-semibold hover:underline">Shalom Karr</a>
+      </p>
+      <p class="text-xs text-slate-400">All processing happens in your browser. Nothing is uploaded, stored, or tracked.</p>
+    </div>
+  </footer>
+
+  <!-- Toast -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Full-page drop overlay -->
+  <div id="dropOverlay" class="drop-overlay">
+    <div class="drop-overlay-inner">
+      <svg class="text-brand-600 mx-auto mb-3" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+        <path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div class="text-xl font-extrabold text-slate-800">Drop to add images</div>
+      <div class="text-sm text-slate-500 mt-1">PNG · JPG · WebP · GIF · BMP · AVIF</div>
+    </div>
+  </div>
+
+  <!-- Compare modal -->
+  <div id="modal" class="modal-bg" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <div class="min-w-0">
+          <div id="modalTitle" class="font-bold text-base truncate">—</div>
+          <div id="modalSubtitle" class="text-xs text-slate-500 mt-0.5">—</div>
+        </div>
+        <button type="button" class="close-x" id="modalClose" aria-label="Close">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 6l12 12M18 6L6 18" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="compare" id="compare">
+          <span class="compare-label" style="left:12px">Original</span>
+          <span class="compare-label" style="right:12px">Output</span>
+          <img id="beforeImg" alt="Original" />
+          <div class="after-wrap"><img id="afterImg" alt="Output" /></div>
+          <div class="handle" id="compareHandle"></div>
+        </div>
+        <div class="grid grid-cols-2 gap-4 mt-4">
+          <div>
+            <div class="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Original</div>
+            <div class="card p-3">
+              <div class="stat-row"><span class="k">Dimensions</span><span class="v" id="oDims">—</span></div>
+              <div class="stat-row"><span class="k">Size</span><span class="v" id="oSize">—</span></div>
+              <div class="stat-row"><span class="k">Format</span><span class="v" id="oFmt">—</span></div>
+            </div>
+          </div>
+          <div>
+            <div class="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Output</div>
+            <div class="card p-3">
+              <div class="stat-row"><span class="k">Dimensions</span><span class="v" id="nDims">—</span></div>
+              <div class="stat-row"><span class="k">Size</span><span class="v" id="nSize">—</span></div>
+              <div class="stat-row"><span class="k">Delta</span><span class="v" id="nDelta">—</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ===== State =====
+  const state = {
+    items: [],                // { id, file, name, ext, origSize, origUrl, img, w, h, mime, outBlob, outUrl, outW, outH, outMime, status, error }
+    resizeMode: 'none',       // 'none' | 'dims' | 'pct' | 'maxw' | 'maxh'
+    aspectLock: true,
+    format: 'same',
+    quality: 82,
+    nextId: 1,
+    avifSupported: null,      // tested lazily
+    processing: false,
+  };
+
+  // ===== Helpers =====
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  const ACCEPT = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp', 'image/avif'];
+  const EXT_MAP = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/avif': 'avif', 'image/gif': 'gif', 'image/bmp': 'bmp' };
+
+  function fmtBytes(b) {
+    if (b == null || isNaN(b)) return '—';
+    if (b < 1024) return b + ' B';
+    if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
+    return (b / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function fmtSigned(deltaBytes) {
+    const sign = deltaBytes > 0 ? '+' : deltaBytes < 0 ? '−' : '';
+    return sign + fmtBytes(Math.abs(deltaBytes));
+  }
+
+  function toast(msg, kind = '') {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.className = 'toast show' + (kind ? ' ' + kind : '');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { t.className = 'toast' + (kind ? ' ' + kind : ''); }, 2400);
+  }
+
+  function baseName(name) {
+    const i = name.lastIndexOf('.');
+    return i > 0 ? name.slice(0, i) : name;
+  }
+
+  function loadImage(url) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Could not decode image'));
+      img.src = url;
+    });
+  }
+
+  function readAsDataURL(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = () => reject(r.error || new Error('Read error'));
+      r.readAsDataURL(file);
+    });
+  }
+
+  // Test AVIF encode support
+  async function testAvifSupport() {
+    if (state.avifSupported !== null) return state.avifSupported;
+    try {
+      const c = document.createElement('canvas');
+      c.width = 4; c.height = 4;
+      const blob = await new Promise(res => c.toBlob(res, 'image/avif', 0.8));
+      state.avifSupported = !!blob && blob.type === 'image/avif';
+    } catch { state.avifSupported = false; }
+    return state.avifSupported;
+  }
+
+  // ===== Resize controls UI =====
+  const resizeInputsWrap = $('#resizeInputs');
+
+  function renderResizeInputs() {
+    const m = state.resizeMode;
+    let html = '';
+    if (m === 'none') {
+      html = `<div class="col-span-full text-sm text-slate-500 italic">No resize — outputs keep original dimensions.</div>`;
+    } else if (m === 'dims') {
+      html = `
+        <div>
+          <label class="ctrl-label">Width (px)</label>
+          <input type="number" min="1" id="inpW" class="ctrl-input" placeholder="e.g. 1280" />
+        </div>
+        <div>
+          <label class="ctrl-label">Height (px)</label>
+          <input type="number" min="1" id="inpH" class="ctrl-input" placeholder="e.g. 720" />
+        </div>
+        <div class="text-xs text-slate-500 italic flex items-end pb-2">Empty = scale by the other dimension.</div>
+      `;
+    } else if (m === 'pct') {
+      html = `
+        <div>
+          <label class="ctrl-label">Scale (%)</label>
+          <input type="number" min="1" max="500" step="1" id="inpPct" class="ctrl-input" value="50" />
+        </div>
+        <div class="col-span-2 text-xs text-slate-500 italic flex items-end pb-2">100 = original size · 50 = half · 200 = double.</div>
+      `;
+    } else if (m === 'maxw') {
+      html = `
+        <div>
+          <label class="ctrl-label">Max width (px)</label>
+          <input type="number" min="1" id="inpMaxW" class="ctrl-input" value="1920" />
+        </div>
+        <div class="col-span-2 text-xs text-slate-500 italic flex items-end pb-2">Wider images shrink; smaller ones stay.</div>
+      `;
+    } else if (m === 'maxh') {
+      html = `
+        <div>
+          <label class="ctrl-label">Max height (px)</label>
+          <input type="number" min="1" id="inpMaxH" class="ctrl-input" value="1080" />
+        </div>
+        <div class="col-span-2 text-xs text-slate-500 italic flex items-end pb-2">Taller images shrink; smaller ones stay.</div>
+      `;
+    }
+    resizeInputsWrap.innerHTML = html;
+    bindResizeInputs();
+  }
+
+  function bindResizeInputs() {
+    const w = $('#inpW'), h = $('#inpH');
+    if (w && h && state.aspectLock) {
+      // Use first item ratio for live coupling (not strictly necessary; each item uses its own ratio at process time)
+      w.addEventListener('input', () => {
+        if (!state.aspectLock || !state.items.length || !w.value) return;
+        const r = state.items[0].h / state.items[0].w;
+        h.value = Math.round(parseFloat(w.value) * r);
+      });
+      h.addEventListener('input', () => {
+        if (!state.aspectLock || !state.items.length || !h.value) return;
+        const r = state.items[0].w / state.items[0].h;
+        w.value = Math.round(parseFloat(h.value) * r);
+      });
+    }
+  }
+
+  // Wire resize mode toggle
+  $$('.seg button').forEach(b => {
+    b.addEventListener('click', () => {
+      $$('.seg button').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      state.resizeMode = b.dataset.mode;
+      renderResizeInputs();
+    });
+  });
+
+  $('#aspectLock').addEventListener('change', e => {
+    state.aspectLock = e.target.checked;
+  });
+
+  // Format pills
+  $$('#formatPills .pill').forEach(p => {
+    p.addEventListener('click', async () => {
+      $$('#formatPills .pill').forEach(x => x.classList.remove('active'));
+      p.classList.add('active');
+      state.format = p.dataset.fmt;
+      // AVIF support check
+      if (state.format === 'image/avif') {
+        const ok = await testAvifSupport();
+        if (!ok) toast('AVIF encode unsupported here — will fall back to WebP', 'error');
+      }
+      updateQualityVisibility();
+    });
+  });
+
+  function updateQualityVisibility() {
+    const wrap = $('#qualityWrap');
+    const fmt = state.format;
+    // Show quality for lossy outputs
+    const lossy = fmt === 'image/jpeg' || fmt === 'image/webp' || fmt === 'image/avif' || fmt === 'same';
+    wrap.style.opacity = lossy ? '1' : '0.4';
+    wrap.style.pointerEvents = lossy ? 'auto' : 'none';
+  }
+  updateQualityVisibility();
+
+  // Quality slider
+  const qSlider = $('#qSlider'), qVal = $('#qVal');
+  let qThrottle = null;
+  qSlider.addEventListener('input', () => {
+    state.quality = parseInt(qSlider.value, 10);
+    qVal.textContent = state.quality;
+    // No live re-process; we just update label. Live preview re-render happens in modal if open (throttled).
+    if (modalState.openId != null) {
+      clearTimeout(qThrottle);
+      qThrottle = setTimeout(() => reprocessForModal(modalState.openId), 200);
+    }
+  });
+
+  // ===== Dropzone & file input =====
+  const dropzone = $('#dropzone');
+  const fileInput = $('#fileInput');
+  const dropOverlay = $('#dropOverlay');
+
+  dropzone.addEventListener('click', (e) => {
+    if (e.target.closest('button')) return; // browse button has its own handler
+    fileInput.click();
+  });
+  $('#browseBtn').addEventListener('click', (e) => { e.stopPropagation(); fileInput.click(); });
+  $('#addMoreBtn').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', e => {
+    handleFiles(e.target.files);
+    fileInput.value = '';
+  });
+
+  // Drag & drop on dropzone
+  dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('dragover'); });
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+  dropzone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropzone.classList.remove('dragover');
+    handleFiles(e.dataTransfer.files);
+  });
+
+  // Full-page drag overlay
+  let dragDepth = 0;
+  window.addEventListener('dragenter', e => {
+    if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+    dragDepth++;
+    dropOverlay.classList.add('show');
+  });
+  window.addEventListener('dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) dropOverlay.classList.remove('show');
+  });
+  window.addEventListener('dragover', e => { e.preventDefault(); });
+  window.addEventListener('drop', e => {
+    e.preventDefault();
+    dragDepth = 0;
+    dropOverlay.classList.remove('show');
+    if (!e.target.closest('#dropzone')) {
+      handleFiles(e.dataTransfer.files);
+    }
+  });
+
+  async function handleFiles(fileList) {
+    if (!fileList || !fileList.length) return;
+    const files = Array.from(fileList).filter(f => {
+      if (!ACCEPT.includes(f.type)) {
+        // Some browsers may not set type on rare formats — accept if ext matches.
+        const ext = (f.name.split('.').pop() || '').toLowerCase();
+        return ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif'].includes(ext);
+      }
+      return true;
+    });
+    const rejected = fileList.length - files.length;
+    if (rejected > 0) toast(`Skipped ${rejected} non-image file${rejected === 1 ? '' : 's'}`, 'error');
+    if (!files.length) return;
+
+    let added = 0, failed = 0;
+    for (const file of files) {
+      try {
+        await addItem(file);
+        added++;
+      } catch (e) {
+        failed++;
+        console.warn('decode failed', file.name, e);
+      }
+    }
+    if (added) toast(`Added ${added} image${added === 1 ? '' : 's'}`, 'success');
+    if (failed) toast(`${failed} image${failed === 1 ? '' : 's'} could not be decoded`, 'error');
+    renderGrid();
+    updateUiState();
+  }
+
+  async function addItem(file) {
+    const url = URL.createObjectURL(file);
+    const img = await loadImage(url);
+    const id = state.nextId++;
+    state.items.push({
+      id,
+      file,
+      name: file.name,
+      ext: (file.name.split('.').pop() || '').toLowerCase(),
+      origSize: file.size,
+      origUrl: url,
+      img,
+      w: img.naturalWidth,
+      h: img.naturalHeight,
+      mime: file.type || 'image/' + ((file.name.split('.').pop() || '').toLowerCase().replace('jpg', 'jpeg')),
+      outBlob: null,
+      outUrl: null,
+      outW: null, outH: null, outMime: null,
+      status: 'idle', // idle | processing | done | error
+      error: null,
+    });
+  }
+
+  // ===== Grid render =====
+  const grid = $('#grid');
+
+  function renderGrid() {
+    grid.innerHTML = '';
+    state.items.forEach(it => grid.appendChild(renderTile(it)));
+  }
+
+  function renderTile(it) {
+    const el = document.createElement('div');
+    el.className = 'thumb';
+    el.dataset.id = it.id;
+
+    // status badge
+    const status = it.status === 'done'
+      ? `<div class="thumb-status ready">Done</div>`
+      : it.status === 'processing'
+        ? `<div class="thumb-status processing"><span class="spinner" style="width:10px;height:10px;border-width:2px;border-color:rgba(29,78,216,0.3);border-top-color:#1d4ed8"></span> Processing</div>`
+        : it.status === 'error'
+          ? `<div class="thumb-status error">Error</div>`
+          : '';
+
+    // size badge
+    let sizeBadge = `<span class="badge badge-orig">${fmtBytes(it.origSize)}</span>`;
+    if (it.outBlob) {
+      const diff = it.outBlob.size - it.origSize;
+      const pct = Math.round((diff / it.origSize) * 100);
+      const cls = diff < 0 ? 'badge-smaller' : diff > 0 ? 'badge-larger' : 'badge-same';
+      const arrow = diff < 0 ? '↓' : diff > 0 ? '↑' : '=';
+      sizeBadge = `<span class="badge badge-orig" title="Original">${fmtBytes(it.origSize)}</span>
+                   <span class="badge ${cls}" title="Output">${arrow} ${fmtBytes(it.outBlob.size)} (${pct > 0 ? '+' : ''}${pct}%)</span>`;
+    }
+
+    const previewUrl = it.outUrl || it.origUrl;
+    const outDims = it.outBlob ? `${it.outW}×${it.outH}` : `${it.w}×${it.h}`;
+
+    el.innerHTML = `
+      ${status}
+      <div class="thumb-preview"><img loading="lazy" src="${previewUrl}" alt="${escapeHtml(it.name)}"/></div>
+      <div class="thumb-meta">
+        <div class="thumb-name" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
+        <div class="thumb-dims">${outDims} · <span class="text-slate-400">${(it.mime || '').replace('image/', '').toUpperCase() || it.ext.toUpperCase()}</span></div>
+        <div class="flex flex-wrap gap-1.5 mt-0.5">${sizeBadge}</div>
+      </div>
+      <div class="thumb-actions">
+        <button type="button" class="icon-btn" data-act="download" ${it.outBlob ? '' : 'disabled'} title="Download output">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Save
+        </button>
+        <button type="button" class="icon-btn" data-act="compare" ${it.outBlob ? '' : 'disabled'} title="Compare before/after">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 3v18M15 3v18M3 9h18M3 15h18" stroke-linecap="round"/></svg>
+          Compare
+        </button>
+        <button type="button" class="icon-btn danger" data-act="delete" title="Remove">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    `;
+
+    el.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-act]');
+      if (!btn) {
+        // clicking the tile (not buttons) opens the modal if output exists, else just opens with original
+        openModal(it.id);
+        return;
+      }
+      const act = btn.dataset.act;
+      if (act === 'download') downloadOne(it);
+      else if (act === 'compare') openModal(it.id);
+      else if (act === 'delete') removeItem(it.id);
+    });
+
+    return el;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function removeItem(id) {
+    const i = state.items.findIndex(x => x.id === id);
+    if (i < 0) return;
+    const it = state.items[i];
+    if (it.origUrl) URL.revokeObjectURL(it.origUrl);
+    if (it.outUrl) URL.revokeObjectURL(it.outUrl);
+    state.items.splice(i, 1);
+    renderGrid();
+    updateUiState();
+    toast('Removed', 'success');
+  }
+
+  function clearAll() {
+    state.items.forEach(it => {
+      if (it.origUrl) URL.revokeObjectURL(it.origUrl);
+      if (it.outUrl) URL.revokeObjectURL(it.outUrl);
+    });
+    state.items = [];
+    renderGrid();
+    updateUiState();
+    toast('Cleared all', 'success');
+  }
+
+  $('#clearBtn').addEventListener('click', clearAll);
+
+  function updateUiState() {
+    const has = state.items.length > 0;
+    const anyDone = state.items.some(it => it.outBlob);
+    $('#clearBtn').disabled = !has;
+    $('#processBtn').disabled = !has || state.processing;
+    $('#zipBtn').disabled = !anyDone;
+    $('#dropzone').style.display = has ? 'none' : '';
+    renderTotals();
+  }
+
+  function renderTotals() {
+    const totals = $('#totals');
+    const done = state.items.filter(it => it.outBlob);
+    if (!done.length) { totals.classList.add('hidden'); return; }
+    totals.classList.remove('hidden');
+    const origSum = done.reduce((s, it) => s + it.origSize, 0);
+    const outSum = done.reduce((s, it) => s + it.outBlob.size, 0);
+    const delta = origSum - outSum;
+    const pct = origSum > 0 ? Math.round((delta / origSum) * 100) : 0;
+    const sign = delta >= 0 ? 'Saved' : 'Grew by';
+    $('#totalsText').textContent = `${sign} ${fmtBytes(Math.abs(delta))} across ${done.length} file${done.length === 1 ? '' : 's'}`;
+    $('#totalsText').className = 'text-lg font-extrabold tabular-nums ' + (delta >= 0 ? 'text-emerald-600' : 'text-rose-600');
+    $('#totalsDetail').textContent = `Original ${fmtBytes(origSum)} → Output ${fmtBytes(outSum)} · ${pct >= 0 ? '−' : '+'}${Math.abs(pct)}%`;
+  }
+
+  // ===== Processing =====
+  function computeTargetSize(it) {
+    const m = state.resizeMode;
+    let tw = it.w, th = it.h;
+    if (m === 'none') return { w: tw, h: th };
+    if (m === 'dims') {
+      const wIn = $('#inpW'), hIn = $('#inpH');
+      const wVal = wIn && wIn.value ? parseFloat(wIn.value) : null;
+      const hVal = hIn && hIn.value ? parseFloat(hIn.value) : null;
+      if (wVal && hVal) {
+        if (state.aspectLock) {
+          // Fit within bounds preserving ratio
+          const rw = wVal / it.w, rh = hVal / it.h;
+          const r = Math.min(rw, rh);
+          tw = Math.max(1, Math.round(it.w * r));
+          th = Math.max(1, Math.round(it.h * r));
+        } else {
+          tw = Math.max(1, Math.round(wVal));
+          th = Math.max(1, Math.round(hVal));
+        }
+      } else if (wVal) {
+        const r = wVal / it.w;
+        tw = Math.max(1, Math.round(wVal));
+        th = Math.max(1, Math.round(it.h * r));
+      } else if (hVal) {
+        const r = hVal / it.h;
+        th = Math.max(1, Math.round(hVal));
+        tw = Math.max(1, Math.round(it.w * r));
+      }
+    } else if (m === 'pct') {
+      const pIn = $('#inpPct');
+      const p = pIn && pIn.value ? parseFloat(pIn.value) : 100;
+      tw = Math.max(1, Math.round(it.w * p / 100));
+      th = Math.max(1, Math.round(it.h * p / 100));
+    } else if (m === 'maxw') {
+      const mwIn = $('#inpMaxW');
+      const mw = mwIn && mwIn.value ? parseFloat(mwIn.value) : it.w;
+      if (it.w > mw) {
+        const r = mw / it.w;
+        tw = Math.max(1, Math.round(mw));
+        th = Math.max(1, Math.round(it.h * r));
+      }
+    } else if (m === 'maxh') {
+      const mhIn = $('#inpMaxH');
+      const mh = mhIn && mhIn.value ? parseFloat(mhIn.value) : it.h;
+      if (it.h > mh) {
+        const r = mh / it.h;
+        th = Math.max(1, Math.round(mh));
+        tw = Math.max(1, Math.round(it.w * r));
+      }
+    }
+    return { w: tw, h: th };
+  }
+
+  async function chooseOutputMime(it) {
+    let target = state.format;
+    if (target === 'same') {
+      // Map to same-or-best. PNG stays PNG, JPG stays JPG, WebP stays WebP, GIF→PNG (Canvas can't write GIF), BMP→PNG, AVIF→WebP fallback if needed
+      if (it.mime === 'image/gif' || it.mime === 'image/bmp') target = 'image/png';
+      else if (it.mime === 'image/avif') {
+        const ok = await testAvifSupport();
+        target = ok ? 'image/avif' : 'image/webp';
+      } else target = it.mime || 'image/png';
+    }
+    if (target === 'image/avif') {
+      const ok = await testAvifSupport();
+      if (!ok) target = 'image/webp';
+    }
+    return target;
+  }
+
+  function drawToCanvas(img, w, h, hasAlpha) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    if (!hasAlpha) {
+      // Fill white for JPEG output so transparency doesn't go black
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, w, h);
+    return c;
+  }
+
+  function canvasToBlob(canvas, mime, quality) {
+    return new Promise((resolve) => {
+      canvas.toBlob((blob) => resolve(blob), mime, quality);
+    });
+  }
+
+  async function processItem(it) {
+    it.status = 'processing';
+    updateTile(it.id);
+    try {
+      const { w, h } = computeTargetSize(it);
+      let outMime = await chooseOutputMime(it);
+      const hasAlpha = outMime !== 'image/jpeg';
+      const canvas = drawToCanvas(it.img, w, h, hasAlpha);
+      const q = (outMime === 'image/png') ? undefined : (state.quality / 100);
+      let blob = await canvasToBlob(canvas, outMime, q);
+      // AVIF / WebP fallback: if browser refused encoding, fall back
+      if (!blob && outMime === 'image/avif') {
+        outMime = 'image/webp';
+        blob = await canvasToBlob(canvas, outMime, q);
+      }
+      if (!blob && outMime === 'image/webp') {
+        outMime = 'image/jpeg';
+        blob = await canvasToBlob(canvas, outMime, q);
+      }
+      if (!blob) throw new Error('Encoding failed');
+
+      if (it.outUrl) URL.revokeObjectURL(it.outUrl);
+      it.outBlob = blob;
+      it.outUrl = URL.createObjectURL(blob);
+      it.outW = w; it.outH = h;
+      it.outMime = outMime;
+      it.status = 'done';
+      it.error = null;
+    } catch (e) {
+      it.status = 'error';
+      it.error = e.message || 'Failed';
+      console.error(e);
+    }
+    updateTile(it.id);
+  }
+
+  function updateTile(id) {
+    const it = state.items.find(x => x.id === id);
+    if (!it) return;
+    const old = grid.querySelector(`.thumb[data-id="${id}"]`);
+    if (!old) return;
+    const fresh = renderTile(it);
+    fresh.style.animation = 'none';
+    old.replaceWith(fresh);
+  }
+
+  async function processAll() {
+    if (!state.items.length || state.processing) return;
+    state.processing = true;
+    $('#processBtn').disabled = true;
+    $('#processLabel').innerHTML = `<span class="spinner"></span> Processing…`;
+
+    const progressWrap = $('#progressWrap');
+    const progressFill = $('#progressFill');
+    const progressCount = $('#progressCount');
+    progressWrap.classList.remove('hidden');
+    progressCount.textContent = `0 / ${state.items.length}`;
+    progressFill.style.width = '0%';
+
+    let done = 0, failed = 0;
+    for (const it of state.items) {
+      await processItem(it);
+      done++;
+      if (it.status === 'error') failed++;
+      progressCount.textContent = `${done} / ${state.items.length}`;
+      progressFill.style.width = `${(done / state.items.length) * 100}%`;
+    }
+
+    state.processing = false;
+    $('#processLabel').textContent = 'Process all';
+    updateUiState();
+    setTimeout(() => progressWrap.classList.add('hidden'), 800);
+
+    if (failed === 0) toast(`Processed ${done} image${done === 1 ? '' : 's'}`, 'success');
+    else toast(`Done · ${done - failed} ok, ${failed} failed`, 'error');
+  }
+
+  $('#processBtn').addEventListener('click', processAll);
+
+  // ===== Download =====
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  function outFileName(it) {
+    const ext = EXT_MAP[it.outMime] || 'png';
+    return `${baseName(it.name)}.${ext}`;
+  }
+
+  function downloadOne(it) {
+    if (!it.outBlob) { toast('Process this image first', 'error'); return; }
+    downloadBlob(it.outBlob, outFileName(it));
+  }
+
+  $('#zipBtn').addEventListener('click', async () => {
+    const done = state.items.filter(it => it.outBlob);
+    if (!done.length) return;
+    if (typeof JSZip === 'undefined') { toast('JSZip not loaded', 'error'); return; }
+    const zip = new JSZip();
+    const used = new Map();
+    for (const it of done) {
+      let name = outFileName(it);
+      // de-dup
+      if (used.has(name)) {
+        const n = used.get(name) + 1;
+        used.set(name, n);
+        const dot = name.lastIndexOf('.');
+        name = (dot > 0 ? name.slice(0, dot) + '-' + n + name.slice(dot) : name + '-' + n);
+      } else used.set(name, 1);
+      zip.file(name, it.outBlob);
+    }
+    toast('Building ZIP…');
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T-]/g, '').slice(0, 14);
+    downloadBlob(blob, `sk-images-${stamp}.zip`);
+    toast(`Downloaded ${done.length} file${done.length === 1 ? '' : 's'} as ZIP`, 'success');
+  });
+
+  // ===== Compare modal =====
+  const modalState = { openId: null };
+  const modal = $('#modal');
+
+  async function openModal(id) {
+    const it = state.items.find(x => x.id === id);
+    if (!it) return;
+    modalState.openId = id;
+    $('#modalTitle').textContent = it.name;
+    const fmtIn = (it.mime || '').replace('image/', '').toUpperCase() || it.ext.toUpperCase();
+    $('#modalSubtitle').textContent = `Original ${it.w}×${it.h} · ${fmtIn}`;
+    $('#oDims').textContent = `${it.w} × ${it.h}`;
+    $('#oSize').textContent = fmtBytes(it.origSize);
+    $('#oFmt').textContent = fmtIn;
+    $('#beforeImg').src = it.origUrl;
+    if (!it.outBlob) {
+      // Process on demand so user can immediately preview
+      await processItem(it);
+    }
+    if (it.outBlob) {
+      $('#afterImg').src = it.outUrl;
+      $('#nDims').textContent = `${it.outW} × ${it.outH}`;
+      $('#nSize').textContent = fmtBytes(it.outBlob.size);
+      const delta = it.outBlob.size - it.origSize;
+      const pct = Math.round((delta / it.origSize) * 100);
+      const deltaEl = $('#nDelta');
+      deltaEl.textContent = `${fmtSigned(delta)} (${pct > 0 ? '+' : ''}${pct}%)`;
+      deltaEl.className = 'v ' + (delta < 0 ? 'text-emerald-600' : delta > 0 ? 'text-rose-600' : '');
+    } else {
+      $('#afterImg').src = it.origUrl;
+      $('#nDims').textContent = '—';
+      $('#nSize').textContent = '—';
+      $('#nDelta').textContent = '—';
+    }
+    setCompare(50);
+    modal.classList.add('show');
+  }
+
+  async function reprocessForModal(id) {
+    const it = state.items.find(x => x.id === id);
+    if (!it) return;
+    await processItem(it);
+    if (modalState.openId === id && it.outBlob) {
+      $('#afterImg').src = it.outUrl;
+      $('#nDims').textContent = `${it.outW} × ${it.outH}`;
+      $('#nSize').textContent = fmtBytes(it.outBlob.size);
+      const delta = it.outBlob.size - it.origSize;
+      const pct = Math.round((delta / it.origSize) * 100);
+      const deltaEl = $('#nDelta');
+      deltaEl.textContent = `${fmtSigned(delta)} (${pct > 0 ? '+' : ''}${pct}%)`;
+      deltaEl.className = 'v ' + (delta < 0 ? 'text-emerald-600' : delta > 0 ? 'text-rose-600' : '');
+    }
+  }
+
+  function closeModal() {
+    modal.classList.remove('show');
+    modalState.openId = null;
+  }
+
+  $('#modalClose').addEventListener('click', closeModal);
+  modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+  // Compare slider drag
+  const compare = $('#compare');
+  const compareHandle = $('#compareHandle');
+
+  function setCompare(pct) {
+    pct = Math.max(0, Math.min(100, pct));
+    const after = compare.querySelector('.after-wrap');
+    after.style.clipPath = `inset(0 0 0 ${pct}%)`;
+    compareHandle.style.left = `${pct}%`;
+  }
+
+  let compareDragging = false;
+  function compareMove(clientX) {
+    const r = compare.getBoundingClientRect();
+    const pct = ((clientX - r.left) / r.width) * 100;
+    setCompare(pct);
+  }
+  compare.addEventListener('mousedown', e => { compareDragging = true; compareMove(e.clientX); });
+  window.addEventListener('mousemove', e => { if (compareDragging) compareMove(e.clientX); });
+  window.addEventListener('mouseup', () => { compareDragging = false; });
+  compare.addEventListener('touchstart', e => { compareDragging = true; compareMove(e.touches[0].clientX); }, { passive: true });
+  window.addEventListener('touchmove', e => { if (compareDragging) compareMove(e.touches[0].clientX); }, { passive: true });
+  window.addEventListener('touchend', () => { compareDragging = false; });
+
+  // ===== Init =====
+  renderResizeInputs();
+  updateUiState();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Visual PDF Editor — SK Tools</title>
+  <meta name="description" content="Merge, reorder, rotate, stamp, and annotate PDFs entirely in your browser. No upload, no install." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%232563eb'/%3E%3Ctext x='50' y='66' font-family='Inter,sans-serif' font-size='52' font-weight='800' fill='white' text-anchor='middle'%3ESK%3C/text%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/sktools.css" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { 50: '#eff6ff', 100: '#dbeafe', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8', 800: '#1e40af' }
+          },
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Page-local styles for the editor */
+    .thumb {
+      position: relative;
+      background: white;
+      border-radius: 0.75rem;
+      border: 2px solid var(--ink-100);
+      overflow: hidden;
+      cursor: grab;
+      transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+      user-select: none;
+    }
+    .thumb:hover { border-color: var(--brand-500); transform: translateY(-2px); box-shadow: 0 8px 20px rgba(15,23,42,0.08); }
+    .thumb.selected { border-color: var(--brand-600); box-shadow: 0 0 0 3px rgba(37,99,235,0.18); }
+    .thumb.dragging { opacity: 0.4; }
+    .thumb.drop-before::before,
+    .thumb.drop-after::after {
+      content: '';
+      position: absolute;
+      top: 0; bottom: 0;
+      width: 3px;
+      background: var(--brand-600);
+      border-radius: 2px;
+    }
+    .thumb.drop-before::before { left: -7px; }
+    .thumb.drop-after::after { right: -7px; }
+
+    .thumb-canvas-wrap {
+      width: 100%;
+      aspect-ratio: 140 / 180;
+      background: #f8fafc;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .thumb-canvas-wrap canvas { max-width: 100%; max-height: 100%; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+
+    .thumb-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.4rem 0.6rem;
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--ink-700);
+      border-top: 1px solid var(--ink-100);
+      background: white;
+    }
+    .thumb-hover-bar {
+      position: absolute;
+      top: 0.4rem;
+      right: 0.4rem;
+      display: flex;
+      gap: 0.25rem;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    .thumb:hover .thumb-hover-bar { opacity: 1; }
+    .thumb-iconbtn {
+      width: 28px; height: 28px;
+      border-radius: 0.5rem;
+      background: rgba(15,23,42,0.78);
+      color: white;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      border: none;
+      transition: background 0.15s ease;
+    }
+    .thumb-iconbtn:hover { background: var(--brand-600); }
+    .thumb-iconbtn.danger:hover { background: var(--danger); }
+
+    .check-badge {
+      position: absolute;
+      top: 0.4rem; left: 0.4rem;
+      width: 22px; height: 22px;
+      border-radius: 6px;
+      background: white;
+      border: 2px solid var(--ink-300);
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .thumb.selected .check-badge {
+      background: var(--brand-600);
+      border-color: var(--brand-600);
+      color: white;
+    }
+    .check-badge svg { opacity: 0; }
+    .thumb.selected .check-badge svg { opacity: 1; }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.25rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      background: var(--ink-100);
+      color: var(--ink-700);
+    }
+
+    .tabbtn {
+      padding: 0.5rem 0.85rem;
+      border-radius: 0.55rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--ink-500);
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      transition: all 0.15s ease;
+    }
+    .tabbtn:hover { color: var(--brand-700); background: var(--brand-50); }
+    .tabbtn.active { color: var(--brand-700); background: var(--brand-50); box-shadow: inset 0 0 0 1px var(--brand-100); }
+
+    .seg-btn {
+      padding: 0.45rem 0.7rem;
+      border-radius: 0.5rem;
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: var(--ink-700);
+      background: white;
+      border: 1px solid var(--ink-300);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      transition: all 0.15s ease;
+    }
+    .seg-btn:hover { border-color: var(--brand-500); color: var(--brand-700); }
+    .seg-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .stamp-btn {
+      padding: 0.55rem 0.5rem;
+      border-radius: 0.6rem;
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      color: white;
+      border: none;
+      cursor: pointer;
+      transition: transform 0.1s ease, box-shadow 0.15s ease;
+    }
+    .stamp-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(15,23,42,0.15); }
+    .stamp-red    { background: #dc2626; }
+    .stamp-green  { background: #16a34a; }
+    .stamp-orange { background: #ea580c; }
+    .stamp-blue   { background: #2563eb; }
+
+    .field-label { font-size: 0.7rem; font-weight: 600; color: var(--ink-500); text-transform: uppercase; letter-spacing: 0.05em; }
+    .field-input {
+      width: 100%;
+      padding: 0.5rem 0.7rem;
+      border-radius: 0.5rem;
+      border: 1px solid var(--ink-300);
+      font-size: 0.85rem;
+      background: white;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .field-input:focus { outline: none; border-color: var(--brand-500); box-shadow: 0 0 0 3px rgba(59,130,246,0.18); }
+
+    .range {
+      width: 100%; height: 4px; -webkit-appearance: none; appearance: none;
+      background: var(--ink-100); border-radius: 999px; outline: none;
+    }
+    .range::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 16px; height: 16px; border-radius: 50%;
+      background: var(--brand-600); cursor: pointer;
+      border: 2px solid white; box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+    }
+    .range::-moz-range-thumb {
+      width: 16px; height: 16px; border-radius: 50%;
+      background: var(--brand-600); cursor: pointer;
+      border: 2px solid white;
+    }
+
+    .checkbox-row {
+      display: flex; align-items: center; gap: 0.55rem;
+      padding: 0.55rem 0.7rem; border-radius: 0.6rem;
+      background: var(--ink-50); cursor: pointer;
+      transition: background 0.15s ease;
+      font-size: 0.85rem;
+    }
+    .checkbox-row:hover { background: var(--ink-100); }
+    .checkbox-row input { width: 16px; height: 16px; accent-color: var(--brand-600); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15,23,42,0.55);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 90; padding: 1rem;
+      opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+    }
+    .modal-backdrop.show { opacity: 1; pointer-events: auto; }
+    .modal {
+      background: white; border-radius: 1.25rem;
+      max-width: 480px; width: 100%;
+      padding: 1.75rem;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+      transform: translateY(12px) scale(0.98);
+      transition: transform 0.2s ease;
+    }
+    .modal-backdrop.show .modal { transform: translateY(0) scale(1); }
+
+    .kbd {
+      display: inline-block;
+      padding: 0.15rem 0.45rem;
+      border-radius: 0.35rem;
+      background: var(--ink-100);
+      border: 1px solid var(--ink-300);
+      border-bottom-width: 2px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.7rem;
+      color: var(--ink-700);
+    }
+
+    /* Sticky bottom action bar */
+    .action-bar {
+      position: sticky; bottom: 0; z-index: 40;
+      background: rgba(255,255,255,0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-top: 1px solid var(--ink-100);
+      padding: 0.85rem 1.25rem;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 1rem;
+      box-shadow: 0 -8px 24px rgba(15,23,42,0.04);
+    }
+
+    /* Export overlay */
+    .export-overlay {
+      position: fixed; inset: 0; background: rgba(15,23,42,0.75);
+      display: none; align-items: center; justify-content: center;
+      z-index: 200;
+      flex-direction: column; gap: 1.25rem;
+      color: white; text-align: center;
+    }
+    .export-overlay.show { display: flex; }
+    .export-spinner {
+      width: 56px; height: 56px;
+      border: 4px solid rgba(255,255,255,0.2);
+      border-top-color: white;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    /* Grid */
+    .thumbs-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 1rem;
+    }
+    @media (max-width: 640px) {
+      .thumbs-grid { grid-template-columns: repeat(2, 1fr); gap: 0.65rem; }
+    }
+
+    /* Help fab */
+    .help-fab {
+      position: fixed; bottom: 5rem; right: 1.25rem; z-index: 35;
+      width: 44px; height: 44px;
+      border-radius: 50%;
+      background: white; color: var(--brand-700);
+      border: 1px solid var(--ink-200);
+      box-shadow: 0 6px 18px rgba(15,23,42,0.12);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 1.1rem;
+      cursor: pointer; transition: transform 0.15s ease;
+    }
+    .help-fab:hover { transform: translateY(-2px); color: var(--brand-700); }
+
+    /* Hide scrollbars on tab row */
+    .tabs-row { overflow-x: auto; scrollbar-width: none; }
+    .tabs-row::-webkit-scrollbar { display: none; }
+  </style>
+</head>
+<body class="font-sans bg-gradient-to-br from-slate-50 via-blue-50/40 to-indigo-50/30 min-h-screen text-slate-900">
+
+  <!-- Decorative background blobs -->
+  <div class="fixed inset-0 -z-10 overflow-hidden pointer-events-none">
+    <div class="absolute -top-32 -left-32 w-96 h-96 bg-brand-200/30 rounded-full blur-3xl"></div>
+    <div class="absolute top-1/2 -right-40 w-[36rem] h-[36rem] bg-indigo-200/25 rounded-full blur-3xl"></div>
+    <div class="absolute bottom-0 left-1/3 w-96 h-96 bg-sky-200/30 rounded-full blur-3xl"></div>
+  </div>
+
+  <!-- Nav -->
+  <nav class="sticky top-0 z-50 backdrop-blur-md bg-white/70 border-b border-slate-200/60">
+    <div class="max-w-6xl mx-auto px-6 py-3 flex items-center justify-between">
+      <a href="index.html" class="flex items-center gap-2.5 font-bold text-lg">
+        <span class="bg-gradient-to-br from-brand-500 to-brand-700 text-white w-9 h-9 rounded-xl flex items-center justify-center font-extrabold shadow-md shadow-brand-500/30">SK</span>
+        <span>Tools</span>
+      </a>
+      <div class="nav-pills hidden md:flex gap-0.5 text-sm font-medium">
+        <a href="pdf.html" class="px-3 py-2 rounded-lg bg-brand-50 text-brand-700 transition-colors">PDF</a>
+        <a href="converter.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Video</a>
+        <a href="audio.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Audio</a>
+        <a href="image.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Image</a>
+        <a href="vcf.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">VCF</a>
+        <a href="brutes.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Brutes</a>
+        <a href="calculator.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Calc</a>
+        <a href="claude.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Claude</a>
+      </div>
+      <a href="https://shalomkarr.pages.dev/" target="_blank" rel="noopener" class="hidden sm:inline-flex btn-ghost text-xs">
+        Portfolio →
+      </a>
+    </div>
+  </nav>
+
+  <!-- Breadcrumb + Hero -->
+  <header class="max-w-6xl mx-auto px-6 pt-10 pb-6">
+    <nav class="text-xs text-slate-500 mb-3" aria-label="Breadcrumb">
+      <a href="index.html" class="hover:text-brand-700">Tools</a>
+      <span class="mx-1.5 text-slate-300">›</span>
+      <span class="text-slate-700 font-medium">PDF Editor</span>
+    </nav>
+    <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight bg-gradient-to-br from-slate-900 via-slate-800 to-brand-700 bg-clip-text text-transparent fade-in">
+      Visual PDF Editor
+    </h1>
+    <p class="mt-2 text-base text-slate-600 fade-in">
+      Merge, reorder, rotate, stamp, and annotate PDFs. Drag in, edit visually, get back a polished file — all in your browser.
+    </p>
+  </header>
+
+  <!-- Main -->
+  <main class="max-w-6xl mx-auto px-6 pb-6">
+
+    <!-- Dropzone (shown when no pages loaded) -->
+    <section id="dropzoneSection" class="card p-2 fade-in">
+      <div id="dropzone" class="dropzone p-10 sm:p-16 text-center cursor-pointer" role="button" tabindex="0" aria-label="Drop PDFs or images here, or click to browse">
+        <svg class="mx-auto mb-5" width="84" height="84" viewBox="0 0 84 84" fill="none" aria-hidden="true">
+          <rect x="14" y="10" width="42" height="56" rx="6" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>
+          <rect x="24" y="20" width="42" height="56" rx="6" fill="white" stroke="#2563eb" stroke-width="2"/>
+          <path d="M30 36h30M30 46h22M30 56h26" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="64" cy="64" r="14" fill="#2563eb"/>
+          <path d="M64 58v12M58 64h12" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+        <p class="text-lg font-bold text-slate-800">Drop PDFs here or click to browse</p>
+        <p class="mt-1 text-sm text-slate-500">Supports PDF, JPG, PNG · multiple files at once</p>
+        <p class="mt-4 text-xs text-slate-400">100% client-side. Your files never leave this tab.</p>
+        <input type="file" id="fileInput" class="hidden" accept="application/pdf,image/jpeg,image/png" multiple />
+      </div>
+    </section>
+
+    <!-- Editor (shown after load) -->
+    <section id="editorSection" class="hidden space-y-5">
+
+      <!-- Top toolbar -->
+      <div class="card p-3 sm:p-4 flex flex-wrap items-center gap-2">
+        <button class="seg-btn" id="addMoreBtn" aria-label="Add more files">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg>
+          Add files
+        </button>
+        <button class="seg-btn" id="selectAllBtn" aria-label="Select all pages">Select all</button>
+        <button class="seg-btn" id="deselectAllBtn" aria-label="Deselect all pages">Deselect</button>
+        <span class="w-px h-6 bg-slate-200 mx-1 hidden sm:block"></span>
+        <button class="seg-btn" id="rotateSelectedBtn" aria-label="Rotate selected pages 90 degrees">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 11-3.5-7.1M21 3v6h-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Rotate
+        </button>
+        <button class="seg-btn" id="deleteSelectedBtn" aria-label="Delete selected pages">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6h14z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Delete
+        </button>
+        <button class="seg-btn" id="extractSelectedBtn" aria-label="Extract selected pages as new PDF">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Extract
+        </button>
+        <button class="seg-btn" id="insertBlankBtn" aria-label="Insert blank page after selected">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9l-6-6z" stroke-linejoin="round"/><path d="M14 3v6h6M12 13v6M9 16h6" stroke-linecap="round"/></svg>
+          Blank page
+        </button>
+        <div class="ml-auto flex items-center gap-2">
+          <span class="pill" id="metaPill">0 pages</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-[1fr,320px] gap-5">
+
+        <!-- Page grid -->
+        <div class="card p-4 sm:p-5">
+          <div class="thumbs-grid" id="thumbsGrid" aria-label="Pages"></div>
+        </div>
+
+        <!-- Side panel -->
+        <aside class="card p-4 sm:p-5 space-y-4 self-start">
+          <div class="tabs-row flex gap-1 border-b border-slate-100 pb-2">
+            <button class="tabbtn active" data-tab="overlay">Text overlay</button>
+            <button class="tabbtn" data-tab="stamp">Stamps</button>
+            <button class="tabbtn" data-tab="extras">Extras</button>
+          </div>
+
+          <!-- Text overlay -->
+          <div class="tab-panel" data-panel="overlay">
+            <div class="space-y-3">
+              <div>
+                <label class="field-label">Target page</label>
+                <select class="field-input mt-1" id="overlayPageSel" aria-label="Page for overlay"></select>
+              </div>
+              <div>
+                <label class="field-label">Text</label>
+                <input class="field-input mt-1" id="overlayText" placeholder="Your text here" maxlength="200" aria-label="Overlay text" />
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="field-label">Font size</label>
+                  <input type="number" class="field-input mt-1" id="overlaySize" value="24" min="6" max="200" aria-label="Font size" />
+                </div>
+                <div>
+                  <label class="field-label">Color</label>
+                  <input type="color" class="field-input mt-1 h-[38px] p-1" id="overlayColor" value="#1d4ed8" aria-label="Text color" />
+                </div>
+              </div>
+              <div>
+                <label class="field-label">X position <span id="overlayXVal" class="text-slate-400 font-normal lowercase">50%</span></label>
+                <input type="range" class="range mt-2" id="overlayX" min="0" max="100" value="50" aria-label="X position" />
+              </div>
+              <div>
+                <label class="field-label">Y position <span id="overlayYVal" class="text-slate-400 font-normal lowercase">50%</span></label>
+                <input type="range" class="range mt-2" id="overlayY" min="0" max="100" value="50" aria-label="Y position" />
+              </div>
+              <button class="btn-primary w-full justify-center" id="applyOverlayBtn" aria-label="Apply text overlay">
+                Add text to page
+              </button>
+              <p class="text-[11px] text-slate-500">Overlays render on export. Each call adds a new overlay; remove via the per-page menu.</p>
+            </div>
+          </div>
+
+          <!-- Stamps -->
+          <div class="tab-panel hidden" data-panel="stamp">
+            <div class="space-y-3">
+              <p class="text-xs text-slate-500">Apply a diagonal stamp at 60% opacity across <strong id="stampTargetCount">all</strong> selected pages.</p>
+              <div class="grid grid-cols-2 gap-2">
+                <button class="stamp-btn stamp-red" data-stamp="CONFIDENTIAL" aria-label="Stamp CONFIDENTIAL">CONFIDENTIAL</button>
+                <button class="stamp-btn stamp-green" data-stamp="APPROVED" aria-label="Stamp APPROVED">APPROVED</button>
+                <button class="stamp-btn stamp-orange" data-stamp="DRAFT" aria-label="Stamp DRAFT">DRAFT</button>
+                <button class="stamp-btn stamp-blue" data-stamp="COPY" aria-label="Stamp COPY">COPY</button>
+              </div>
+              <div class="border-t border-slate-100 pt-3">
+                <label class="field-label">Custom stamp text</label>
+                <div class="flex gap-2 mt-1">
+                  <input class="field-input flex-1" id="customStampText" placeholder="e.g. PAID" maxlength="40" aria-label="Custom stamp text" />
+                  <input type="color" class="field-input w-12 p-1" id="customStampColor" value="#dc2626" aria-label="Custom stamp color" />
+                </div>
+                <button class="seg-btn w-full justify-center mt-2" id="applyCustomStampBtn" aria-label="Apply custom stamp">
+                  Apply custom stamp
+                </button>
+              </div>
+              <p class="text-[11px] text-slate-500">Tip: select pages first, then click a preset. With no selection, the stamp applies to every page.</p>
+            </div>
+          </div>
+
+          <!-- Extras -->
+          <div class="tab-panel hidden" data-panel="extras">
+            <div class="space-y-3">
+              <label class="checkbox-row">
+                <input type="checkbox" id="pageNumbersToggle" />
+                <span>
+                  <span class="block font-semibold">Add page numbers</span>
+                  <span class="block text-xs text-slate-500">Drawn at bottom-center on export</span>
+                </span>
+              </label>
+              <div class="grid grid-cols-2 gap-2 pl-2">
+                <div>
+                  <label class="field-label">Format</label>
+                  <select class="field-input mt-1" id="pageNumFormat" aria-label="Page number format">
+                    <option value="n">1, 2, 3…</option>
+                    <option value="n/N">1 / N</option>
+                    <option value="Page n">Page 1</option>
+                    <option value="Page n of N">Page 1 of N</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label">Start at</label>
+                  <input type="number" class="field-input mt-1" id="pageNumStart" min="1" value="1" aria-label="Starting page number" />
+                </div>
+              </div>
+              <div class="border-t border-slate-100 pt-3 space-y-2">
+                <label class="field-label">Filename</label>
+                <input class="field-input" id="exportName" value="edited" aria-label="Export filename" />
+                <p class="text-[11px] text-slate-500">Final name will be <code class="text-brand-700" id="exportNamePreview">edited-{timestamp}.pdf</code></p>
+              </div>
+            </div>
+          </div>
+
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <!-- Sticky bottom action bar -->
+  <div class="action-bar" id="actionBar" style="display:none;">
+    <div class="text-sm">
+      <span class="font-semibold" id="abPageCount">0 pages</span>
+      <span class="text-slate-400 mx-1">·</span>
+      <span class="text-slate-600" id="abSelCount">0 selected</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <button class="btn-ghost" id="resetBtn" aria-label="Reset and start over">Reset</button>
+      <button class="btn-primary" id="exportBtn" aria-label="Export as PDF">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Export PDF
+      </button>
+    </div>
+  </div>
+
+  <!-- Help FAB -->
+  <button class="help-fab" id="helpBtn" aria-label="Keyboard shortcuts">?</button>
+
+  <!-- Shortcuts modal -->
+  <div class="modal-backdrop" id="helpModal" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+    <div class="modal">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-xl font-bold">Keyboard shortcuts</h2>
+        <button class="text-slate-400 hover:text-slate-700 text-2xl leading-none" id="helpClose" aria-label="Close">×</button>
+      </div>
+      <div class="space-y-2.5 text-sm">
+        <div class="flex justify-between items-center"><span>Select all pages</span><span><span class="kbd">Ctrl</span> + <span class="kbd">A</span></span></div>
+        <div class="flex justify-between items-center"><span>Delete selected pages</span><span class="kbd">Delete</span></div>
+        <div class="flex justify-between items-center"><span>Clear selection</span><span class="kbd">Esc</span></div>
+        <div class="flex justify-between items-center"><span>Rotate selected (90°)</span><span><span class="kbd">R</span></span></div>
+        <div class="flex justify-between items-center"><span>Export PDF</span><span><span class="kbd">Ctrl</span> + <span class="kbd">S</span></span></div>
+      </div>
+      <p class="mt-5 text-xs text-slate-500">Click anywhere outside to close.</p>
+    </div>
+  </div>
+
+  <!-- Export overlay -->
+  <div class="export-overlay" id="exportOverlay" aria-live="polite">
+    <div class="export-spinner" aria-hidden="true"></div>
+    <div>
+      <p class="text-lg font-semibold">Building your PDF…</p>
+      <p class="text-sm text-white/70 mt-1" id="exportPct">0%</p>
+    </div>
+    <div class="w-64 max-w-[80vw]">
+      <div class="progress-track" style="background: rgba(255,255,255,0.18);">
+        <div class="progress-fill" id="exportBar" style="width:0%"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200/60 bg-white/50 backdrop-blur-sm py-10 mt-10">
+    <div class="max-w-6xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <p class="text-sm text-slate-500">
+        Built by <a href="https://shalomkarr.pages.dev/" class="text-brand-700 font-semibold hover:underline">Shalom Karr</a>
+      </p>
+      <p class="text-xs text-slate-400">All processing happens in your browser. Nothing is uploaded, stored, or tracked.</p>
+    </div>
+  </footer>
+
+  <!-- pdf-lib + PDF.js -->
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script>
+    if (window['pdfjsLib']) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+        'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+    }
+  </script>
+
+  <script type="module">
+    /* ============================================================
+       Visual PDF Editor — single-file implementation
+       ============================================================ */
+
+    const { PDFDocument, StandardFonts, rgb, degrees } = window.PDFLib;
+    const pdfjsLib = window.pdfjsLib;
+
+    /* ---------- DOM ---------- */
+    const $ = (id) => document.getElementById(id);
+    const dropzone = $('dropzone');
+    const dropzoneSection = $('dropzoneSection');
+    const editorSection = $('editorSection');
+    const fileInput = $('fileInput');
+    const thumbsGrid = $('thumbsGrid');
+    const metaPill = $('metaPill');
+    const actionBar = $('actionBar');
+    const abPageCount = $('abPageCount');
+    const abSelCount = $('abSelCount');
+    const toastEl = $('toast');
+    const helpBtn = $('helpBtn');
+    const helpModal = $('helpModal');
+    const helpClose = $('helpClose');
+    const exportOverlay = $('exportOverlay');
+    const exportBar = $('exportBar');
+    const exportPct = $('exportPct');
+
+    /* ---------- State ---------- */
+    /**
+     * pages: array of {
+     *   id: string,
+     *   sourceDocId: string,      // key into sourceDocs
+     *   sourcePageIdx: number,    // page index within that source PDF
+     *   rotation: number,         // 0|90|180|270 — accumulated rotation
+     *   selected: boolean,
+     *   overlays: [{ text, size, colorHex, xPct, yPct }],
+     *   stamps:   [{ text, colorHex }]   // rendered diagonally
+     * }
+     */
+    const state = {
+      pages: [],
+      sourceDocs: new Map(),   // id -> { bytes: Uint8Array, pdfjsDoc: <promise> }
+      docCounter: 0,
+      lastFocusedIdx: -1,
+    };
+
+    /* ---------- Utilities ---------- */
+    const uid = () => Math.random().toString(36).slice(2, 10);
+
+    function showToast(msg, kind = '') {
+      toastEl.textContent = msg;
+      toastEl.className = 'toast show' + (kind ? ' ' + kind : '');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => { toastEl.className = 'toast' + (kind ? ' ' + kind : ''); }, 2600);
+    }
+
+    function hexToRgb01(hex) {
+      const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '#000');
+      if (!m) return { r: 0, g: 0, b: 0 };
+      return { r: parseInt(m[1], 16) / 255, g: parseInt(m[2], 16) / 255, b: parseInt(m[3], 16) / 255 };
+    }
+
+    function timestampSlug() {
+      const d = new Date();
+      const p = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+    }
+
+    async function readFileBytes(file) {
+      return new Uint8Array(await file.arrayBuffer());
+    }
+
+    /* ---------- Import ---------- */
+    async function importFiles(fileList) {
+      const files = [...fileList];
+      if (!files.length) return;
+      let addedPages = 0;
+      for (const file of files) {
+        try {
+          if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+            const added = await importPdf(file);
+            addedPages += added;
+          } else if (/^image\/(jpeg|png)$/i.test(file.type) || /\.(jpe?g|png)$/i.test(file.name)) {
+            await importImage(file);
+            addedPages += 1;
+          } else {
+            showToast(`Skipped unsupported file: ${file.name}`, 'error');
+          }
+        } catch (e) {
+          console.error(e);
+          showToast(`Failed to load ${file.name}: ${e.message || e}`, 'error');
+        }
+      }
+      if (addedPages > 0) {
+        revealEditor();
+        await renderAllThumbs();
+        refreshUI();
+        showToast(`Loaded ${addedPages} page${addedPages === 1 ? '' : 's'}`, 'success');
+      }
+    }
+
+    async function importPdf(file) {
+      const bytes = await readFileBytes(file);
+      const docId = `d${++state.docCounter}`;
+      // pdf-lib check (catches encrypted/corrupt early)
+      const pdflibDoc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+      const pageCount = pdflibDoc.getPageCount();
+      // pdf.js doc for thumbnails — start the load
+      const pdfjsDocPromise = pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+      state.sourceDocs.set(docId, { bytes, pdfjsDocPromise });
+      for (let i = 0; i < pageCount; i++) {
+        state.pages.push({
+          id: uid(),
+          sourceDocId: docId,
+          sourcePageIdx: i,
+          rotation: 0,
+          selected: false,
+          overlays: [],
+          stamps: [],
+        });
+      }
+      return pageCount;
+    }
+
+    async function importImage(file) {
+      const bytes = await readFileBytes(file);
+      const isPng = /png$/i.test(file.type) || /\.png$/i.test(file.name);
+      // Build a single-page PDF wrapping this image
+      const doc = await PDFDocument.create();
+      const img = isPng ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+      // Fit image into A4 with margin
+      const A4w = 595.28, A4h = 841.89, margin = 36;
+      const maxW = A4w - margin * 2, maxH = A4h - margin * 2;
+      const scale = Math.min(maxW / img.width, maxH / img.height, 1);
+      const w = img.width * scale, h = img.height * scale;
+      const page = doc.addPage([A4w, A4h]);
+      page.drawImage(img, {
+        x: (A4w - w) / 2,
+        y: (A4h - h) / 2,
+        width: w,
+        height: h,
+      });
+      const newBytes = await doc.save();
+      const docId = `d${++state.docCounter}`;
+      const pdfjsDocPromise = pdfjsLib.getDocument({ data: newBytes.slice() }).promise;
+      state.sourceDocs.set(docId, { bytes: newBytes, pdfjsDocPromise });
+      state.pages.push({
+        id: uid(),
+        sourceDocId: docId,
+        sourcePageIdx: 0,
+        rotation: 0,
+        selected: false,
+        overlays: [],
+        stamps: [],
+      });
+    }
+
+    /* ---------- Thumbnails ---------- */
+    const thumbCache = new Map(); // `${docId}:${pageIdx}` -> canvas DataURL
+
+    async function renderThumbnail(p) {
+      const cacheKey = `${p.sourceDocId}:${p.sourcePageIdx}`;
+      if (thumbCache.has(cacheKey)) return thumbCache.get(cacheKey);
+      const src = state.sourceDocs.get(p.sourceDocId);
+      if (!src) return null;
+      const pdfjsDoc = await src.pdfjsDocPromise;
+      const page = await pdfjsDoc.getPage(p.sourcePageIdx + 1);
+      const viewport = page.getViewport({ scale: 1 });
+      const targetW = 200;
+      const scale = targetW / viewport.width;
+      const v = page.getViewport({ scale });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(v.width);
+      canvas.height = Math.ceil(v.height);
+      const ctx = canvas.getContext('2d');
+      await page.render({ canvasContext: ctx, viewport: v }).promise;
+      const url = canvas.toDataURL('image/png');
+      thumbCache.set(cacheKey, url);
+      return url;
+    }
+
+    function thumbHTML(p, idx) {
+      const annCount = (p.overlays.length + p.stamps.length);
+      return `
+        <div class="thumb fade-in" data-id="${p.id}" data-idx="${idx}" draggable="true" tabindex="0" role="button" aria-label="Page ${idx + 1}${p.selected ? ', selected' : ''}">
+          <div class="check-badge" data-action="toggle" aria-hidden="true">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="thumb-hover-bar">
+            <button class="thumb-iconbtn" data-action="rotate" aria-label="Rotate page ${idx + 1}" title="Rotate 90°">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 11-3.5-7.1M21 3v6h-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button class="thumb-iconbtn" data-action="duplicate" aria-label="Duplicate page ${idx + 1}" title="Duplicate">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 012-2h10" stroke-linecap="round"/></svg>
+            </button>
+            <button class="thumb-iconbtn danger" data-action="delete" aria-label="Delete page ${idx + 1}" title="Delete">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6h14z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+          <div class="thumb-canvas-wrap">
+            <img alt="" draggable="false" style="transform: rotate(${p.rotation}deg); transition: transform 0.2s ease;" />
+          </div>
+          <div class="thumb-meta">
+            <span>Page ${idx + 1}</span>
+            <span class="flex items-center gap-1">
+              ${p.rotation ? `<span class="text-[10px] text-slate-400">${p.rotation}°</span>` : ''}
+              ${annCount ? `<span class="w-1.5 h-1.5 rounded-full bg-brand-600" title="${annCount} annotation${annCount === 1 ? '' : 's'}"></span>` : ''}
+            </span>
+          </div>
+        </div>`;
+    }
+
+    let renderToken = 0;
+    async function renderAllThumbs() {
+      const myToken = ++renderToken;
+      thumbsGrid.innerHTML = state.pages.map((p, i) => thumbHTML(p, i)).join('');
+      // Wire up per-thumb listeners
+      thumbsGrid.querySelectorAll('.thumb').forEach((el) => wireThumb(el));
+      // Render canvases async — order doesn't matter visually but limit concurrency
+      const queue = [...state.pages];
+      const concurrency = 4;
+      const workers = Array.from({ length: concurrency }, async () => {
+        while (queue.length && myToken === renderToken) {
+          const p = queue.shift();
+          if (!p) return;
+          try {
+            const url = await renderThumbnail(p);
+            if (myToken !== renderToken) return;
+            const el = thumbsGrid.querySelector(`.thumb[data-id="${p.id}"] img`);
+            if (el && url) el.src = url;
+          } catch (e) {
+            console.warn('thumb render failed', e);
+          }
+        }
+      });
+      await Promise.all(workers);
+    }
+
+    function rerenderThumbsLight() {
+      // Re-build markup but reuse cached image data URLs.
+      thumbsGrid.innerHTML = state.pages.map((p, i) => thumbHTML(p, i)).join('');
+      thumbsGrid.querySelectorAll('.thumb').forEach((el) => {
+        const id = el.dataset.id;
+        const p = state.pages.find((x) => x.id === id);
+        if (!p) return;
+        const key = `${p.sourceDocId}:${p.sourcePageIdx}`;
+        const url = thumbCache.get(key);
+        const img = el.querySelector('img');
+        if (img && url) img.src = url;
+        if (p.selected) el.classList.add('selected');
+        wireThumb(el);
+      });
+    }
+
+    /* ---------- Thumb events (click, drag-reorder, actions) ---------- */
+    function wireThumb(el) {
+      const id = el.dataset.id;
+
+      el.addEventListener('click', (e) => {
+        const actionEl = e.target.closest('[data-action]');
+        if (actionEl) {
+          e.stopPropagation();
+          handleAction(actionEl.dataset.action, id);
+          return;
+        }
+        toggleSelection(id, e.shiftKey);
+      });
+
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggleSelection(id, e.shiftKey);
+        }
+      });
+
+      // Drag-to-reorder
+      el.addEventListener('dragstart', (e) => {
+        el.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', id);
+      });
+      el.addEventListener('dragend', () => {
+        el.classList.remove('dragging');
+        thumbsGrid.querySelectorAll('.drop-before, .drop-after').forEach((n) => n.classList.remove('drop-before', 'drop-after'));
+      });
+      el.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        const rect = el.getBoundingClientRect();
+        const before = e.clientX < rect.left + rect.width / 2;
+        thumbsGrid.querySelectorAll('.drop-before, .drop-after').forEach((n) => n.classList.remove('drop-before', 'drop-after'));
+        el.classList.add(before ? 'drop-before' : 'drop-after');
+      });
+      el.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const draggedId = e.dataTransfer.getData('text/plain');
+        if (!draggedId || draggedId === id) return;
+        const rect = el.getBoundingClientRect();
+        const before = e.clientX < rect.left + rect.width / 2;
+        movePage(draggedId, id, before);
+      });
+    }
+
+    function handleAction(action, pageId) {
+      const idx = state.pages.findIndex((p) => p.id === pageId);
+      if (idx < 0) return;
+      const p = state.pages[idx];
+      if (action === 'rotate') {
+        p.rotation = (p.rotation + 90) % 360;
+        rerenderThumbsLight();
+        refreshUI();
+        showToast('Page rotated');
+      } else if (action === 'delete') {
+        state.pages.splice(idx, 1);
+        rerenderThumbsLight();
+        refreshUI();
+        showToast('Page deleted');
+        if (!state.pages.length) showDropzone();
+      } else if (action === 'duplicate') {
+        const clone = {
+          ...p,
+          id: uid(),
+          overlays: p.overlays.map((o) => ({ ...o })),
+          stamps: p.stamps.map((s) => ({ ...s })),
+        };
+        state.pages.splice(idx + 1, 0, clone);
+        rerenderThumbsLight();
+        refreshUI();
+        showToast('Page duplicated');
+      } else if (action === 'toggle') {
+        toggleSelection(pageId, false);
+      }
+    }
+
+    function toggleSelection(pageId, shift) {
+      const idx = state.pages.findIndex((p) => p.id === pageId);
+      if (idx < 0) return;
+      if (shift && state.lastFocusedIdx >= 0) {
+        const [a, b] = [state.lastFocusedIdx, idx].sort((x, y) => x - y);
+        const targetState = !state.pages[idx].selected;
+        for (let i = a; i <= b; i++) state.pages[i].selected = targetState;
+      } else {
+        state.pages[idx].selected = !state.pages[idx].selected;
+      }
+      state.lastFocusedIdx = idx;
+      // Soft update: just toggle the class
+      thumbsGrid.querySelectorAll('.thumb').forEach((el, i) => {
+        el.classList.toggle('selected', !!state.pages[i] && state.pages[i].selected);
+      });
+      refreshUI();
+    }
+
+    function movePage(draggedId, targetId, placeBefore) {
+      const from = state.pages.findIndex((p) => p.id === draggedId);
+      const targetIdx = state.pages.findIndex((p) => p.id === targetId);
+      if (from < 0 || targetIdx < 0) return;
+      const [moved] = state.pages.splice(from, 1);
+      let to = state.pages.findIndex((p) => p.id === targetId);
+      if (!placeBefore) to += 1;
+      state.pages.splice(to, 0, moved);
+      rerenderThumbsLight();
+      refreshUI();
+    }
+
+    /* ---------- Toolbar wiring ---------- */
+    function selectedPages() { return state.pages.filter((p) => p.selected); }
+    function selectedIndices() { return state.pages.map((p, i) => (p.selected ? i : -1)).filter((i) => i >= 0); }
+
+    $('selectAllBtn').addEventListener('click', () => {
+      state.pages.forEach((p) => (p.selected = true));
+      rerenderThumbsLight(); refreshUI();
+    });
+    $('deselectAllBtn').addEventListener('click', () => {
+      state.pages.forEach((p) => (p.selected = false));
+      rerenderThumbsLight(); refreshUI();
+    });
+    $('rotateSelectedBtn').addEventListener('click', () => {
+      const sel = selectedPages();
+      if (!sel.length) return showToast('Select pages first', 'error');
+      sel.forEach((p) => (p.rotation = (p.rotation + 90) % 360));
+      rerenderThumbsLight(); refreshUI();
+      showToast(`Rotated ${sel.length} page${sel.length === 1 ? '' : 's'}`);
+    });
+    $('deleteSelectedBtn').addEventListener('click', () => {
+      const sel = selectedPages();
+      if (!sel.length) return showToast('Select pages first', 'error');
+      state.pages = state.pages.filter((p) => !p.selected);
+      rerenderThumbsLight(); refreshUI();
+      showToast(`Deleted ${sel.length} page${sel.length === 1 ? '' : 's'}`);
+      if (!state.pages.length) showDropzone();
+    });
+    $('extractSelectedBtn').addEventListener('click', () => {
+      const sel = selectedPages();
+      if (!sel.length) return showToast('Select pages first', 'error');
+      exportPdf({ onlySelected: true });
+    });
+    $('insertBlankBtn').addEventListener('click', async () => {
+      const sel = selectedIndices();
+      const insertAt = sel.length ? sel[sel.length - 1] + 1 : state.pages.length;
+      await insertBlankPage(insertAt);
+    });
+    $('addMoreBtn').addEventListener('click', () => fileInput.click());
+
+    async function insertBlankPage(idx) {
+      // Build a tiny blank PDF and treat it like an imported source.
+      const A4w = 595.28, A4h = 841.89;
+      const doc = await PDFDocument.create();
+      doc.addPage([A4w, A4h]); // blank
+      const bytes = await doc.save();
+      const docId = `d${++state.docCounter}`;
+      const pdfjsDocPromise = pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+      state.sourceDocs.set(docId, { bytes, pdfjsDocPromise });
+      const newPage = {
+        id: uid(),
+        sourceDocId: docId,
+        sourcePageIdx: 0,
+        rotation: 0,
+        selected: false,
+        overlays: [],
+        stamps: [],
+      };
+      state.pages.splice(idx, 0, newPage);
+      await renderAllThumbs();
+      refreshUI();
+      showToast('Blank page inserted');
+    }
+
+    /* ---------- Side panel: tabs ---------- */
+    document.querySelectorAll('.tabbtn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tabbtn').forEach((b) => b.classList.toggle('active', b === btn));
+        const tab = btn.dataset.tab;
+        document.querySelectorAll('.tab-panel').forEach((panel) => {
+          panel.classList.toggle('hidden', panel.dataset.panel !== tab);
+        });
+      });
+    });
+
+    /* ---------- Overlay tab ---------- */
+    const overlayPageSel = $('overlayPageSel');
+    const overlayText = $('overlayText');
+    const overlaySize = $('overlaySize');
+    const overlayColor = $('overlayColor');
+    const overlayX = $('overlayX');
+    const overlayY = $('overlayY');
+    const overlayXVal = $('overlayXVal');
+    const overlayYVal = $('overlayYVal');
+    overlayX.addEventListener('input', () => overlayXVal.textContent = overlayX.value + '%');
+    overlayY.addEventListener('input', () => overlayYVal.textContent = overlayY.value + '%');
+
+    $('applyOverlayBtn').addEventListener('click', () => {
+      const text = overlayText.value.trim();
+      if (!text) return showToast('Enter text first', 'error');
+      const idx = parseInt(overlayPageSel.value, 10);
+      const p = state.pages[idx];
+      if (!p) return showToast('Pick a page', 'error');
+      p.overlays.push({
+        text,
+        size: Math.max(6, Math.min(200, parseInt(overlaySize.value, 10) || 24)),
+        colorHex: overlayColor.value,
+        xPct: parseInt(overlayX.value, 10),
+        yPct: parseInt(overlayY.value, 10),
+      });
+      rerenderThumbsLight();
+      refreshUI();
+      showToast(`Added overlay to page ${idx + 1}`);
+      overlayText.value = '';
+    });
+
+    /* ---------- Stamp tab ---------- */
+    document.querySelectorAll('[data-stamp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const text = btn.dataset.stamp;
+        const colorHex = ({ CONFIDENTIAL: '#dc2626', APPROVED: '#16a34a', DRAFT: '#ea580c', COPY: '#2563eb' })[text];
+        applyStamp(text, colorHex);
+      });
+    });
+    $('applyCustomStampBtn').addEventListener('click', () => {
+      const text = $('customStampText').value.trim();
+      if (!text) return showToast('Enter stamp text', 'error');
+      applyStamp(text.toUpperCase(), $('customStampColor').value);
+    });
+    function applyStamp(text, colorHex) {
+      const sel = selectedPages();
+      const targets = sel.length ? sel : state.pages;
+      if (!targets.length) return showToast('No pages to stamp', 'error');
+      targets.forEach((p) => p.stamps.push({ text, colorHex }));
+      rerenderThumbsLight();
+      refreshUI();
+      showToast(`Stamped ${targets.length} page${targets.length === 1 ? '' : 's'}`);
+    }
+
+    /* ---------- Extras tab ---------- */
+    const pageNumbersToggle = $('pageNumbersToggle');
+    const exportName = $('exportName');
+    const exportNamePreview = $('exportNamePreview');
+    exportName.addEventListener('input', () => {
+      const clean = (exportName.value || 'edited').replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 40) || 'edited';
+      exportNamePreview.textContent = `${clean}-{timestamp}.pdf`;
+    });
+
+    /* ---------- Refresh UI ---------- */
+    function refreshUI() {
+      const n = state.pages.length;
+      const sel = selectedPages().length;
+      metaPill.textContent = `${n} page${n === 1 ? '' : 's'}${sel ? ` · ${sel} selected` : ''}`;
+      abPageCount.textContent = `${n} page${n === 1 ? '' : 's'}`;
+      abSelCount.textContent = `${sel} selected`;
+      $('stampTargetCount').textContent = sel ? sel : 'all';
+      // Overlay page selector
+      const prev = overlayPageSel.value;
+      overlayPageSel.innerHTML = state.pages.map((_, i) => `<option value="${i}">Page ${i + 1}</option>`).join('');
+      if (prev && state.pages[parseInt(prev, 10)]) overlayPageSel.value = prev;
+    }
+
+    /* ---------- Show/hide editor ---------- */
+    function revealEditor() {
+      dropzoneSection.classList.add('hidden');
+      editorSection.classList.remove('hidden');
+      actionBar.style.display = 'flex';
+    }
+    function showDropzone() {
+      dropzoneSection.classList.remove('hidden');
+      editorSection.classList.add('hidden');
+      actionBar.style.display = 'none';
+    }
+
+    /* ---------- Reset ---------- */
+    $('resetBtn').addEventListener('click', () => {
+      if (state.pages.length && !confirm('Discard all loaded pages and start over?')) return;
+      state.pages = [];
+      state.sourceDocs.clear();
+      thumbCache.clear();
+      thumbsGrid.innerHTML = '';
+      showDropzone();
+      refreshUI();
+    });
+
+    /* ---------- Dropzone wiring ---------- */
+    dropzone.addEventListener('click', () => fileInput.click());
+    dropzone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') fileInput.click(); });
+    fileInput.addEventListener('change', (e) => importFiles(e.target.files));
+    ['dragenter', 'dragover'].forEach((ev) => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add('dragover'); }));
+    ['dragleave', 'drop'].forEach((ev) => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.remove('dragover'); }));
+    dropzone.addEventListener('drop', (e) => { if (e.dataTransfer?.files?.length) importFiles(e.dataTransfer.files); });
+
+    // Global drop-anywhere when editor is showing
+    window.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+    window.addEventListener('drop', (e) => {
+      if (!e.dataTransfer?.files?.length) return;
+      // Don't double-handle drops on the thumbnail (reorder)
+      if (e.target && e.target.closest && e.target.closest('.thumb')) return;
+      e.preventDefault();
+      importFiles(e.dataTransfer.files);
+    });
+
+    /* ---------- Help modal ---------- */
+    function openHelp() { helpModal.classList.add('show'); }
+    function closeHelp() { helpModal.classList.remove('show'); }
+    helpBtn.addEventListener('click', openHelp);
+    helpClose.addEventListener('click', closeHelp);
+    helpModal.addEventListener('click', (e) => { if (e.target === helpModal) closeHelp(); });
+
+    /* ---------- Keyboard shortcuts ---------- */
+    window.addEventListener('keydown', (e) => {
+      // Ignore when typing in inputs/contenteditable
+      const tag = (e.target.tagName || '').toLowerCase();
+      const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable;
+      if (e.key === 'Escape') {
+        if (helpModal.classList.contains('show')) { closeHelp(); return; }
+        if (state.pages.some((p) => p.selected)) {
+          state.pages.forEach((p) => (p.selected = false));
+          rerenderThumbsLight(); refreshUI();
+        }
+        return;
+      }
+      if (typing) return;
+      if (!state.pages.length) return;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        $('deleteSelectedBtn').click();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        $('selectAllBtn').click();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        exportPdf();
+      } else if (e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        $('rotateSelectedBtn').click();
+      }
+    });
+
+    /* ---------- Export ---------- */
+    $('exportBtn').addEventListener('click', () => exportPdf());
+
+    async function exportPdf({ onlySelected = false } = {}) {
+      const sourcePages = onlySelected ? state.pages.filter((p) => p.selected) : state.pages;
+      if (!sourcePages.length) return showToast('Nothing to export', 'error');
+
+      exportOverlay.classList.add('show');
+      setExportProgress(0);
+
+      try {
+        const outDoc = await PDFDocument.create();
+        const font = await outDoc.embedFont(StandardFonts.HelveticaBold);
+
+        // Cache parsed source docs (pdf-lib) so we don't re-parse per page
+        const parsedSources = new Map();
+        async function getParsed(docId) {
+          if (parsedSources.has(docId)) return parsedSources.get(docId);
+          const bytes = state.sourceDocs.get(docId).bytes;
+          const d = await PDFDocument.load(bytes, { ignoreEncryption: true });
+          parsedSources.set(docId, d);
+          return d;
+        }
+
+        const total = sourcePages.length;
+        for (let i = 0; i < total; i++) {
+          const p = sourcePages[i];
+          const srcDoc = await getParsed(p.sourceDocId);
+          const [copied] = await outDoc.copyPages(srcDoc, [p.sourcePageIdx]);
+
+          // Apply accumulated rotation on top of original page rotation
+          if (p.rotation) {
+            const currentDeg = copied.getRotation().angle || 0;
+            copied.setRotation(degrees((currentDeg + p.rotation) % 360));
+          }
+
+          // Apply overlays (rendered relative to MediaBox; use rotation-aware positioning)
+          // We draw on the un-rotated coordinate system, which is what users see in the thumbnail.
+          // To make x%/y% feel intuitive in the rendered orientation, compensate when rotation is set.
+          const { width: pw, height: ph } = copied.getSize();
+          const pageDeg = (copied.getRotation().angle || 0) % 360;
+
+          // Helper: position text honoring user's selected x%/y% with origin top-left in rendered view
+          const placeText = (text, sizePts, colorHex, xPct, yPct) => {
+            const { r, g, b } = hexToRgb01(colorHex);
+            // Estimate text width to center reasonably
+            const textWidth = font.widthOfTextAtSize(text, sizePts);
+            // We work in page's underlying coordinate system. For rotated pages we transform.
+            // Compute target in "viewer" space (W,H accounting for rotation), then transform back.
+            const isLandscapeRot = pageDeg === 90 || pageDeg === 270;
+            const viewW = isLandscapeRot ? ph : pw;
+            const viewH = isLandscapeRot ? pw : ph;
+            const vx = (xPct / 100) * viewW - textWidth / 2;
+            const vy = viewH - (yPct / 100) * viewH - sizePts; // top-left origin
+            // Convert viewer (vx, vy) to underlying coords given page rotation:
+            let drawX = vx, drawY = vy, rotateDeg = 0;
+            if (pageDeg === 0)      { drawX = vx;             drawY = vy; }
+            else if (pageDeg === 90){ drawX = vy + sizePts;   drawY = vx;              rotateDeg = -90; }
+            else if (pageDeg === 180){drawX = pw - vx;        drawY = ph - vy - sizePts; rotateDeg = 180; }
+            else if (pageDeg === 270){drawX = ph - vy - sizePts; drawY = pw - vx - textWidth; rotateDeg = 90; }
+            copied.drawText(text, {
+              x: drawX, y: drawY, size: sizePts, font,
+              color: rgb(r, g, b),
+              rotate: degrees(rotateDeg),
+            });
+          };
+
+          for (const o of p.overlays) {
+            placeText(o.text, o.size, o.colorHex, o.xPct, o.yPct);
+          }
+
+          // Stamps — diagonal, 60% opacity
+          for (const s of p.stamps) {
+            const { r, g, b } = hexToRgb01(s.colorHex);
+            const isLandscapeRot = pageDeg === 90 || pageDeg === 270;
+            const viewW = isLandscapeRot ? ph : pw;
+            const viewH = isLandscapeRot ? pw : ph;
+            // Pick stamp size based on page width
+            const maxWidthTarget = viewW * 0.7;
+            let size = 96;
+            while (size > 18 && font.widthOfTextAtSize(s.text, size) > maxWidthTarget) size -= 4;
+            const tw = font.widthOfTextAtSize(s.text, size);
+            const cx = viewW / 2;
+            const cy = viewH / 2;
+            // Render rotated 30° around center, accounting for page rotation
+            const stampAngle = 30;
+            // Compute draw origin so the text's baseline-center sits on (cx, cy) after rotation
+            // Using pdf-lib: drawText with rotate rotates around (x, y).
+            // We position (x, y) at the start-of-baseline; offset center by tw/2.
+            const offCos = Math.cos((stampAngle * Math.PI) / 180);
+            const offSin = Math.sin((stampAngle * Math.PI) / 180);
+            const startX = cx - (tw / 2) * offCos;
+            const startY = cy - (tw / 2) * offSin - size * 0.3;
+            // Then convert to underlying coords if page is rotated:
+            let drawX = startX, drawY = startY, rotateDeg = stampAngle;
+            if (pageDeg === 90)  { drawX = startY + size; drawY = startX;             rotateDeg = stampAngle - 90; }
+            else if (pageDeg === 180){ drawX = pw - startX; drawY = ph - startY - size; rotateDeg = stampAngle + 180; }
+            else if (pageDeg === 270){ drawX = ph - startY - size; drawY = pw - startX - tw; rotateDeg = stampAngle + 90; }
+            copied.drawText(s.text, {
+              x: drawX, y: drawY, size, font,
+              color: rgb(r, g, b),
+              rotate: degrees(rotateDeg),
+              opacity: 0.32,
+            });
+          }
+
+          outDoc.addPage(copied);
+          setExportProgress(((i + 1) / total) * 0.85);
+          await new Promise((r) => setTimeout(r, 0)); // yield
+        }
+
+        // Page numbers
+        if (pageNumbersToggle.checked && !onlySelected) {
+          const fmt = $('pageNumFormat').value;
+          const startAt = Math.max(1, parseInt($('pageNumStart').value, 10) || 1);
+          const allPages = outDoc.getPages();
+          const N = allPages.length;
+          allPages.forEach((page, i) => {
+            const n = i + startAt;
+            const txt = fmt
+              .replace('N', String(N))
+              .replace('n', String(n));
+            const size = 10;
+            const tw = font.widthOfTextAtSize(txt, size);
+            const { width: pw, height: ph } = page.getSize();
+            const pageDeg = (page.getRotation().angle || 0) % 360;
+            const isLandscapeRot = pageDeg === 90 || pageDeg === 270;
+            const viewW = isLandscapeRot ? ph : pw;
+            const viewH = isLandscapeRot ? pw : ph;
+            const vx = viewW / 2 - tw / 2;
+            const vy = viewH - 20; // top-left origin, 20pt from bottom
+            let drawX = vx, drawY = vy, rotateDeg = 0;
+            if (pageDeg === 90)  { drawX = vy + size; drawY = vx;              rotateDeg = -90; }
+            else if (pageDeg === 180){ drawX = pw - vx; drawY = ph - vy - size; rotateDeg = 180; }
+            else if (pageDeg === 270){ drawX = ph - vy - size; drawY = pw - vx - tw; rotateDeg = 90; }
+            page.drawText(txt, {
+              x: drawX, y: drawY, size, font,
+              color: rgb(0.35, 0.4, 0.5),
+              rotate: degrees(rotateDeg),
+            });
+          });
+        }
+
+        setExportProgress(0.95);
+        const finalBytes = await outDoc.save();
+        const baseName = (exportName.value || 'edited').replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 40) || 'edited';
+        const filename = `${onlySelected ? 'extracted' : baseName}-${timestampSlug()}.pdf`;
+
+        const blob = new Blob([finalBytes], { type: 'application/pdf' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = filename;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+        setExportProgress(1);
+        showToast('Export ready', 'success');
+      } catch (e) {
+        console.error(e);
+        showToast(`Export failed: ${e.message || e}`, 'error');
+      } finally {
+        setTimeout(() => exportOverlay.classList.remove('show'), 350);
+      }
+    }
+
+    function setExportProgress(frac) {
+      const pct = Math.round(Math.max(0, Math.min(1, frac)) * 100);
+      exportBar.style.width = pct + '%';
+      exportPct.textContent = pct + '%';
+    }
+
+    /* ---------- Init ---------- */
+    refreshUI();
+    exportName.dispatchEvent(new Event('input'));
+  </script>
+</body>
+</html>

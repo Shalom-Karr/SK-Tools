@@ -1,0 +1,1640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Claude Chat — SK Tools</title>
+  <meta name="description" content="Bring-your-own-key chat client for Anthropic's Claude models. Your key never leaves your browser. Streaming, markdown, code highlighting, cost tracking." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%232563eb'/%3E%3Ctext x='50' y='66' font-family='Inter,sans-serif' font-size='52' font-weight='800' fill='white' text-anchor='middle'%3ESK%3C/text%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/sktools.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/styles/github.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.0/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/highlight.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { 50: '#eff6ff', 100: '#dbeafe', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8', 800: '#1e40af' }
+          },
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] }
+        }
+      }
+    }
+  </script>
+  <style>
+    .breadcrumb a:hover { color: var(--brand-700); }
+
+    /* App shell */
+    .app-shell {
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      gap: 1rem;
+      height: calc(100vh - 220px);
+      min-height: 540px;
+    }
+    @media (max-width: 900px) {
+      .app-shell { grid-template-columns: 1fr; height: calc(100vh - 200px); }
+      .sidebar {
+        position: fixed; inset: 0 30% 0 0;
+        z-index: 60;
+        transform: translateX(-105%);
+        transition: transform 0.25s ease;
+        border-radius: 0 1rem 1rem 0;
+        box-shadow: 0 12px 32px rgba(15,23,42,0.15);
+      }
+      .sidebar.open { transform: translateX(0); }
+      .sidebar-backdrop {
+        position: fixed; inset: 0; z-index: 55;
+        background: rgba(15,23,42,0.35);
+        opacity: 0; pointer-events: none;
+        transition: opacity 0.2s ease;
+      }
+      .sidebar-backdrop.show { opacity: 1; pointer-events: auto; }
+      .mobile-hamburger { display: inline-flex !important; }
+    }
+
+    .sidebar {
+      background: white;
+      border: 1px solid var(--ink-100);
+      border-radius: 1rem;
+      display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+    .sidebar-section { padding: 0.75rem; border-bottom: 1px solid var(--ink-100); }
+    .sidebar-section:last-child { border-bottom: none; }
+
+    .conv-list { flex: 1; overflow-y: auto; padding: 0.5rem; }
+    .conv-item {
+      display: flex; align-items: center; gap: 0.5rem;
+      padding: 0.6rem 0.7rem;
+      border-radius: 0.65rem;
+      cursor: pointer;
+      transition: background 0.12s ease;
+      position: relative;
+      font-size: 0.85rem;
+      color: var(--ink-700);
+    }
+    .conv-item:hover { background: var(--ink-50); }
+    .conv-item.active { background: var(--brand-50); color: var(--brand-800); font-weight: 600; }
+    .conv-item .conv-title {
+      flex: 1; min-width: 0;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .conv-item .conv-actions {
+      display: none; gap: 0.25rem;
+    }
+    .conv-item:hover .conv-actions { display: flex; }
+    .conv-icon-btn {
+      width: 22px; height: 22px;
+      border-radius: 0.35rem;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: transparent;
+      border: none; cursor: pointer;
+      color: var(--ink-500);
+      transition: all 0.12s ease;
+    }
+    .conv-icon-btn:hover { background: white; color: var(--brand-700); }
+    .conv-icon-btn.danger:hover { color: var(--danger); }
+
+    /* Chat pane */
+    .chat-pane {
+      background: white;
+      border: 1px solid var(--ink-100);
+      border-radius: 1rem;
+      display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+    .chat-header {
+      padding: 0.85rem 1.1rem;
+      border-bottom: 1px solid var(--ink-100);
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 0.75rem;
+      flex-shrink: 0;
+    }
+    .chat-thread {
+      flex: 1; overflow-y: auto;
+      padding: 1.5rem 1.25rem;
+      scroll-behavior: smooth;
+    }
+    .chat-composer-wrap {
+      border-top: 1px solid var(--ink-100);
+      padding: 0.85rem 1rem 1rem;
+      background: linear-gradient(to bottom, var(--ink-50), white);
+      flex-shrink: 0;
+    }
+
+    /* Messages */
+    .msg-row { display: flex; margin-bottom: 1.25rem; }
+    .msg-row.user { justify-content: flex-end; }
+    .msg-row.assistant { justify-content: flex-start; }
+
+    .bubble {
+      max-width: min(740px, 88%);
+      border-radius: 1rem;
+      padding: 0.85rem 1.05rem;
+      font-size: 0.93rem;
+      line-height: 1.55;
+      position: relative;
+    }
+    .bubble.user {
+      background: linear-gradient(135deg, var(--brand-600), var(--brand-700));
+      color: white;
+      border-bottom-right-radius: 0.35rem;
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.18);
+    }
+    .bubble.assistant {
+      background: white;
+      border: 1px solid var(--ink-100);
+      color: var(--ink-900);
+      border-bottom-left-radius: 0.35rem;
+      box-shadow: 0 1px 2px rgba(15,23,42,0.03);
+    }
+    .bubble.assistant .role-label {
+      display: flex; align-items: center; gap: 0.45rem;
+      font-size: 0.72rem; font-weight: 700;
+      color: var(--brand-700);
+      margin-bottom: 0.4rem;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+    }
+    .bubble.assistant .role-label .claude-mark {
+      width: 18px; height: 18px;
+      border-radius: 5px;
+      background: linear-gradient(135deg, #d97757, #c25a35);
+      display: inline-flex; align-items: center; justify-content: center;
+      color: white; font-size: 11px; font-weight: 800;
+      box-shadow: 0 1px 3px rgba(217,119,87,0.3);
+    }
+
+    .msg-content { word-wrap: break-word; }
+    .msg-content p { margin: 0 0 0.7rem; }
+    .msg-content p:last-child { margin-bottom: 0; }
+    .msg-content ul, .msg-content ol { margin: 0.4rem 0 0.7rem; padding-left: 1.4rem; }
+    .msg-content li { margin-bottom: 0.25rem; }
+    .msg-content h1, .msg-content h2, .msg-content h3, .msg-content h4 {
+      font-weight: 700; margin: 1rem 0 0.5rem; line-height: 1.3;
+    }
+    .msg-content h1 { font-size: 1.35rem; }
+    .msg-content h2 { font-size: 1.2rem; }
+    .msg-content h3 { font-size: 1.05rem; }
+    .msg-content h4 { font-size: 0.95rem; }
+    .msg-content a { color: var(--brand-700); text-decoration: underline; text-underline-offset: 2px; }
+    .msg-content code:not(pre code) {
+      background: var(--ink-100);
+      padding: 0.1rem 0.35rem;
+      border-radius: 0.3rem;
+      font-size: 0.85em;
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--brand-800);
+    }
+    .msg-content pre {
+      background: #0f172a !important;
+      color: #e2e8f0;
+      border-radius: 0.7rem;
+      padding: 0;
+      margin: 0.7rem 0;
+      overflow: hidden;
+      position: relative;
+      border: 1px solid #1e293b;
+    }
+    .msg-content pre code {
+      display: block;
+      padding: 0.9rem 1rem;
+      overflow-x: auto;
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.82rem;
+      line-height: 1.55;
+      background: transparent !important;
+      color: inherit;
+    }
+    .msg-content blockquote {
+      border-left: 3px solid var(--brand-500);
+      padding: 0.2rem 0 0.2rem 0.85rem;
+      margin: 0.5rem 0;
+      color: var(--ink-700);
+      font-style: italic;
+    }
+    .msg-content table {
+      border-collapse: collapse;
+      margin: 0.7rem 0;
+      font-size: 0.85rem;
+      width: 100%;
+    }
+    .msg-content th, .msg-content td {
+      border: 1px solid var(--ink-100);
+      padding: 0.4rem 0.65rem;
+      text-align: left;
+    }
+    .msg-content th { background: var(--ink-50); font-weight: 600; }
+
+    .code-block-wrap { position: relative; }
+    .code-copy {
+      position: absolute; top: 0.4rem; right: 0.4rem;
+      background: rgba(255,255,255,0.08);
+      color: #cbd5e1;
+      border: 1px solid rgba(255,255,255,0.1);
+      padding: 0.25rem 0.5rem;
+      border-radius: 0.4rem;
+      font-size: 0.7rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      opacity: 0;
+    }
+    .msg-content pre:hover .code-copy { opacity: 1; }
+    .code-copy:hover { background: rgba(255,255,255,0.15); color: white; }
+
+    /* Thinking disclosure */
+    .thinking-block {
+      background: linear-gradient(135deg, #f5f3ff, #ede9fe);
+      border: 1px solid #ddd6fe;
+      border-radius: 0.65rem;
+      margin-bottom: 0.7rem;
+      overflow: hidden;
+    }
+    .thinking-block summary {
+      cursor: pointer;
+      padding: 0.55rem 0.85rem;
+      list-style: none;
+      font-size: 0.78rem;
+      color: #6d28d9;
+      font-weight: 600;
+      display: flex; align-items: center; gap: 0.4rem;
+      user-select: none;
+    }
+    .thinking-block summary::-webkit-details-marker { display: none; }
+    .thinking-block summary::before {
+      content: '▸';
+      transition: transform 0.18s ease;
+      font-size: 0.7rem;
+    }
+    .thinking-block[open] summary::before { transform: rotate(90deg); }
+    .thinking-block .think-body {
+      padding: 0 0.85rem 0.7rem;
+      font-size: 0.8rem;
+      color: #5b21b6;
+      white-space: pre-wrap;
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      line-height: 1.5;
+      max-height: 280px;
+      overflow-y: auto;
+    }
+
+    /* Msg footer */
+    .msg-footer {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 0.7rem;
+      margin-top: 0.5rem;
+      font-size: 0.7rem;
+      color: var(--ink-500);
+      flex-wrap: wrap;
+    }
+    .msg-footer .msg-actions { display: flex; gap: 0.35rem; }
+    .msg-action-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--ink-500);
+      font-size: 0.7rem;
+      padding: 0.18rem 0.5rem;
+      border-radius: 0.4rem;
+      cursor: pointer;
+      display: inline-flex; align-items: center; gap: 0.25rem;
+      transition: all 0.12s ease;
+    }
+    .msg-action-btn:hover { background: var(--ink-50); border-color: var(--ink-100); color: var(--brand-700); }
+
+    /* Cursor blink during stream */
+    .stream-cursor::after {
+      content: '▍';
+      color: var(--brand-600);
+      animation: blink 0.9s infinite;
+      margin-left: 1px;
+    }
+    @keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
+
+    /* Composer */
+    .composer {
+      display: flex;
+      gap: 0.5rem;
+      align-items: flex-end;
+      background: white;
+      border: 1.5px solid var(--ink-100);
+      border-radius: 1rem;
+      padding: 0.55rem 0.55rem 0.55rem 0.95rem;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .composer:focus-within {
+      border-color: var(--brand-500);
+      box-shadow: 0 0 0 4px rgba(59,130,246,0.12);
+    }
+    .composer textarea {
+      flex: 1;
+      border: none; outline: none;
+      resize: none;
+      font-family: inherit;
+      font-size: 0.95rem;
+      line-height: 1.5;
+      max-height: 220px;
+      min-height: 24px;
+      padding: 0.5rem 0;
+      background: transparent;
+      color: var(--ink-900);
+    }
+    .composer-send {
+      width: 38px; height: 38px;
+      border-radius: 0.7rem;
+      background: linear-gradient(135deg, var(--brand-600), var(--brand-700));
+      color: white;
+      border: none;
+      cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+      transition: all 0.15s ease;
+      flex-shrink: 0;
+      box-shadow: 0 2px 8px rgba(37,99,235,0.25);
+    }
+    .composer-send:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(37,99,235,0.35); }
+    .composer-send:disabled { opacity: 0.4; cursor: not-allowed; }
+    .composer-send.stop {
+      background: linear-gradient(135deg, #ef4444, #dc2626);
+      box-shadow: 0 2px 8px rgba(239,68,68,0.3);
+    }
+    .composer-hint {
+      font-size: 0.7rem;
+      color: var(--ink-500);
+      margin-top: 0.4rem;
+      display: flex; justify-content: space-between;
+      padding: 0 0.25rem;
+    }
+    kbd {
+      background: white;
+      border: 1px solid var(--ink-300);
+      border-bottom-width: 2px;
+      border-radius: 0.3rem;
+      padding: 0.05rem 0.35rem;
+      font-size: 0.7rem;
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      color: var(--ink-700);
+    }
+
+    /* Onboarding */
+    .onboard-card {
+      max-width: 460px;
+      margin: 0 auto;
+      padding: 2.25rem 2rem;
+    }
+    .key-input {
+      width: 100%;
+      border: 1.5px solid var(--ink-300);
+      border-radius: 0.7rem;
+      padding: 0.7rem 0.85rem;
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 0.85rem;
+      outline: none;
+      transition: all 0.15s ease;
+      background: white;
+    }
+    .key-input:focus {
+      border-color: var(--brand-500);
+      box-shadow: 0 0 0 4px rgba(59,130,246,0.12);
+    }
+
+    /* Settings */
+    .setting-row {
+      padding: 0.6rem 0.25rem;
+      font-size: 0.8rem;
+    }
+    .setting-row label {
+      display: flex; justify-content: space-between; align-items: center;
+      font-weight: 600;
+      color: var(--ink-700);
+      margin-bottom: 0.3rem;
+    }
+    .setting-row select, .setting-row textarea {
+      width: 100%;
+      border: 1px solid var(--ink-100);
+      border-radius: 0.5rem;
+      padding: 0.45rem 0.55rem;
+      font-size: 0.8rem;
+      background: white;
+      font-family: inherit;
+      outline: none;
+    }
+    .setting-row select:focus, .setting-row textarea:focus { border-color: var(--brand-500); }
+    .setting-row textarea { resize: vertical; min-height: 56px; }
+    .setting-row input[type=range] {
+      width: 100%;
+      accent-color: var(--brand-600);
+    }
+    .setting-row .val { color: var(--brand-700); font-weight: 700; }
+    .toggle {
+      width: 36px; height: 20px;
+      background: var(--ink-300);
+      border-radius: 999px;
+      position: relative;
+      cursor: pointer;
+      transition: background 0.15s ease;
+      flex-shrink: 0;
+    }
+    .toggle::after {
+      content: '';
+      position: absolute;
+      top: 2px; left: 2px;
+      width: 16px; height: 16px;
+      background: white;
+      border-radius: 50%;
+      transition: transform 0.18s ease;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    }
+    .toggle.on { background: var(--brand-600); }
+    .toggle.on::after { transform: translateX(16px); }
+
+    /* Empty state */
+    .empty-state {
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      height: 100%;
+      padding: 2rem;
+      text-align: center;
+    }
+    .suggest-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0.65rem;
+      margin-top: 1.5rem;
+      max-width: 520px;
+      width: 100%;
+    }
+    @media (max-width: 540px) { .suggest-grid { grid-template-columns: 1fr; } }
+    .suggest-card {
+      text-align: left;
+      padding: 0.85rem 1rem;
+      border: 1px solid var(--ink-100);
+      border-radius: 0.85rem;
+      background: white;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      font-size: 0.85rem;
+      color: var(--ink-700);
+    }
+    .suggest-card:hover {
+      border-color: var(--brand-500);
+      transform: translateY(-1px);
+      box-shadow: 0 4px 14px rgba(37,99,235,0.1);
+    }
+    .suggest-card .s-title { font-weight: 700; color: var(--ink-900); margin-bottom: 0.15rem; }
+
+    /* Conv title input (rename) */
+    .conv-title-input {
+      flex: 1;
+      border: 1px solid var(--brand-500);
+      border-radius: 0.4rem;
+      padding: 0.15rem 0.4rem;
+      font-size: 0.85rem;
+      outline: none;
+      background: white;
+      color: var(--ink-900);
+      min-width: 0;
+    }
+
+    /* Cost badges */
+    .cost-pill {
+      background: var(--ink-50);
+      color: var(--ink-700);
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 600;
+    }
+
+    .mobile-hamburger { display: none; }
+
+    /* Custom scrollbars in app */
+    .conv-list::-webkit-scrollbar, .chat-thread::-webkit-scrollbar { width: 8px; }
+    .conv-list::-webkit-scrollbar-thumb, .chat-thread::-webkit-scrollbar-thumb {
+      background: var(--ink-300); border-radius: 4px;
+    }
+    .conv-list::-webkit-scrollbar-thumb:hover, .chat-thread::-webkit-scrollbar-thumb:hover { background: var(--ink-500); }
+  </style>
+</head>
+<body class="font-sans bg-gradient-to-br from-slate-50 via-blue-50/40 to-indigo-50/30 min-h-screen text-slate-900">
+
+  <!-- Decorative background blobs -->
+  <div class="fixed inset-0 -z-10 overflow-hidden pointer-events-none">
+    <div class="absolute -top-32 -left-32 w-96 h-96 bg-brand-200/30 rounded-full blur-3xl"></div>
+    <div class="absolute top-1/2 -right-40 w-[36rem] h-[36rem] bg-indigo-200/25 rounded-full blur-3xl"></div>
+    <div class="absolute bottom-0 left-1/3 w-96 h-96 bg-sky-200/30 rounded-full blur-3xl"></div>
+  </div>
+
+  <!-- Nav -->
+  <nav class="sticky top-0 z-50 backdrop-blur-md bg-white/70 border-b border-slate-200/60">
+    <div class="max-w-6xl mx-auto px-6 py-3 flex items-center justify-between">
+      <a href="index.html" class="flex items-center gap-2.5 font-bold text-lg">
+        <span class="bg-gradient-to-br from-brand-500 to-brand-700 text-white w-9 h-9 rounded-xl flex items-center justify-center font-extrabold shadow-md shadow-brand-500/30">SK</span>
+        <span>Tools</span>
+      </a>
+      <div class="nav-pills hidden md:flex gap-0.5 text-sm font-medium">
+        <a href="pdf.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">PDF</a>
+        <a href="converter.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Video</a>
+        <a href="audio.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Audio</a>
+        <a href="image.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Image</a>
+        <a href="vcf.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">VCF</a>
+        <a href="brutes.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Brutes</a>
+        <a href="calculator.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Calc</a>
+        <a href="claude.html" class="px-3 py-2 rounded-lg bg-brand-50 text-brand-700 transition-colors">Claude</a>
+      </div>
+      <a href="https://shalomkarr.pages.dev/" target="_blank" rel="noopener" class="hidden sm:inline-flex btn-ghost text-xs">
+        Portfolio →
+      </a>
+    </div>
+  </nav>
+
+  <!-- Hero -->
+  <header class="max-w-6xl mx-auto px-6 pt-8 pb-6">
+    <nav class="breadcrumb text-xs text-slate-500 mb-3 fade-in">
+      <a href="index.html" class="hover:underline">Tools</a>
+      <span class="mx-1.5 text-slate-400">›</span>
+      <span class="text-slate-700 font-medium">Claude Chat</span>
+    </nav>
+    <div class="flex items-start gap-4 fade-in">
+      <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#d97757] to-[#b8512c] text-white flex items-center justify-center text-3xl shadow-md shadow-orange-500/20 flex-shrink-0 font-extrabold">
+        C
+      </div>
+      <div class="flex-1 min-w-0">
+        <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight bg-gradient-to-br from-slate-900 to-brand-700 bg-clip-text text-transparent">
+          Claude Chat
+        </h1>
+        <p class="mt-2 text-slate-600 text-sm sm:text-base max-w-2xl">
+          Bring-your-own-key chat with Anthropic's frontier models. Your key never leaves your browser — every request goes straight from this tab to api.anthropic.com.
+        </p>
+      </div>
+      <button id="mobileHamburger" class="mobile-hamburger btn-ghost text-xs">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        Chats
+      </button>
+    </div>
+  </header>
+
+  <!-- App -->
+  <main class="max-w-6xl mx-auto px-4 sm:px-6 pb-10">
+
+    <!-- Onboarding (no key) -->
+    <section id="onboardView" class="hidden">
+      <div class="card onboard-card fade-in">
+        <div class="flex items-center gap-3 mb-4">
+          <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-[#d97757] to-[#b8512c] text-white flex items-center justify-center text-2xl font-extrabold">C</div>
+          <div>
+            <h2 class="font-bold text-lg leading-tight">Bring your own key</h2>
+            <p class="text-xs text-slate-500">Anthropic API key required</p>
+          </div>
+        </div>
+        <p class="text-sm text-slate-600 leading-relaxed mb-4">
+          Paste an Anthropic API key (starts with <code class="bg-slate-100 px-1.5 py-0.5 rounded text-xs font-mono">sk-ant-</code>). It's stored in this browser's <code class="bg-slate-100 px-1.5 py-0.5 rounded text-xs font-mono">localStorage</code> and sent only to <code class="bg-slate-100 px-1.5 py-0.5 rounded text-xs font-mono">api.anthropic.com</code> — never to any other server. No account, no proxy, no telemetry.
+        </p>
+        <label class="block text-xs font-semibold text-slate-700 mb-1.5">API key</label>
+        <input id="keyInput" type="password" class="key-input" placeholder="sk-ant-..." autocomplete="off" />
+        <div id="keyError" class="text-xs text-red-600 mt-1.5 hidden"></div>
+        <div class="flex items-center justify-between mt-5 gap-3 flex-wrap">
+          <a href="https://console.anthropic.com/" target="_blank" rel="noopener" class="text-sm text-brand-700 font-semibold hover:underline">
+            Get an API key →
+          </a>
+          <button id="saveKeyBtn" class="btn-primary">Save and start</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Chat app (key present) -->
+    <section id="appView" class="hidden">
+      <div class="app-shell">
+        <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
+        <aside id="sidebar" class="sidebar">
+
+          <div class="sidebar-section">
+            <button id="newChatBtn" class="btn-primary w-full justify-center">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
+              New chat
+            </button>
+          </div>
+
+          <div class="conv-list" id="convList">
+            <!-- conversations injected here -->
+          </div>
+
+          <details id="settingsPanel" class="sidebar-section" style="border-top: 1px solid var(--ink-100);">
+            <summary class="text-xs font-bold uppercase tracking-wider text-slate-500 cursor-pointer select-none flex items-center gap-1.5 py-1">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              Settings
+            </summary>
+
+            <div class="setting-row">
+              <label>Model</label>
+              <select id="modelSelect"></select>
+              <div id="modelPricing" class="text-[10.5px] text-slate-500 mt-1"></div>
+            </div>
+
+            <div class="setting-row">
+              <label>System prompt <span class="text-[10px] text-slate-400 font-normal">(this chat)</span></label>
+              <textarea id="systemInput" placeholder="You are a helpful assistant..." rows="2"></textarea>
+            </div>
+
+            <div class="setting-row">
+              <label>Max tokens <span class="val" id="maxTokensVal">4096</span></label>
+              <input id="maxTokensSlider" type="range" min="1024" max="8192" step="256" value="4096" />
+            </div>
+
+            <div class="setting-row">
+              <label>Temperature <span class="val" id="tempVal">1.0</span></label>
+              <input id="tempSlider" type="range" min="0" max="1" step="0.05" value="1" />
+            </div>
+
+            <div class="setting-row" id="thinkingRow">
+              <label>
+                Extended thinking
+                <div id="thinkingToggle" class="toggle"></div>
+              </label>
+              <div class="text-[10.5px] text-slate-500">Reasoning shown in a collapsible block. Opus / Sonnet only.</div>
+            </div>
+
+            <div class="setting-row">
+              <button id="resetKeyBtn" class="btn-ghost text-xs w-full justify-center">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
+                Reset API key
+              </button>
+            </div>
+          </details>
+        </aside>
+
+        <div class="chat-pane">
+          <div class="chat-header">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div id="chatTitle" class="font-semibold text-sm truncate">New chat</div>
+            </div>
+            <div class="flex items-center gap-1.5 flex-shrink-0">
+              <span id="costBadge" class="cost-pill hidden">$0.00</span>
+              <button id="exportBtn" class="btn-ghost text-xs hidden" title="Export as Markdown">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                Export
+              </button>
+            </div>
+          </div>
+
+          <div id="chatThread" class="chat-thread">
+            <!-- empty state or messages -->
+          </div>
+
+          <div class="chat-composer-wrap">
+            <div class="composer">
+              <textarea id="composerInput" rows="1" placeholder="Message Claude..."></textarea>
+              <button id="sendBtn" class="composer-send" title="Send (Cmd/Ctrl+Enter)" disabled>
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+              </button>
+            </div>
+            <div class="composer-hint">
+              <span><kbd>Ctrl</kbd> + <kbd>Enter</kbd> to send · <kbd>Esc</kbd> to stop</span>
+              <span id="composerStatus" class="text-slate-400"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200/60 bg-white/50 backdrop-blur-sm py-8 mt-6">
+    <div class="max-w-6xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-3">
+      <p class="text-sm text-slate-500">
+        Built by <a href="https://shalomkarr.pages.dev/" class="text-brand-700 font-semibold hover:underline">Shalom Karr</a>
+      </p>
+      <p class="text-xs text-slate-400">Your API key is stored locally. Requests go direct to api.anthropic.com.</p>
+    </div>
+  </footer>
+
+  <!-- Toast -->
+  <div id="toast" class="toast"></div>
+
+  <script>
+    // =====================================================================
+    //  Claude Chat — SK Tools
+    // =====================================================================
+
+    const KEY_STORAGE  = 'sk-tools-claude-key';
+    const SETTINGS_KEY = 'sk-tools-claude-settings';
+    const CONVS_KEY    = 'sk-tools-claude-convs';
+
+    const MODELS = [
+      { id: 'claude-opus-4-7',            label: 'Opus 4.7',   inPrice: 15, outPrice: 75, thinking: true  },
+      { id: 'claude-opus-4-8',            label: 'Opus 4.8',   inPrice: 15, outPrice: 75, thinking: true  },
+      { id: 'claude-sonnet-4-6',          label: 'Sonnet 4.6', inPrice: 3,  outPrice: 15, thinking: true  },
+      { id: 'claude-haiku-4-5-20251001',  label: 'Haiku 4.5',  inPrice: 1,  outPrice: 5,  thinking: false },
+    ];
+
+    const DEFAULT_SETTINGS = {
+      model: 'claude-opus-4-7',
+      maxTokens: 4096,
+      temperature: 1,
+      extendedThinking: false,
+    };
+
+    // ----- state ---------------------------------------------------------
+    let apiKey = localStorage.getItem(KEY_STORAGE) || '';
+    let settings = loadJSON(SETTINGS_KEY, DEFAULT_SETTINGS);
+    settings = { ...DEFAULT_SETTINGS, ...settings };
+    let conversations = loadJSON(CONVS_KEY, []);
+    let activeConvId = null;
+    let abortCtrl = null;
+    let streaming = false;
+    let autoScroll = true;
+
+    // ----- helpers -------------------------------------------------------
+    function loadJSON(key, fallback) {
+      try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }
+      catch { return fallback; }
+    }
+    function saveSettings() { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }
+    function saveConvs() { localStorage.setItem(CONVS_KEY, JSON.stringify(conversations)); }
+    function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+
+    const $ = (id) => document.getElementById(id);
+
+    const toastEl = $('toast');
+    let toastTimer = null;
+    function toast(msg, type = '') {
+      toastEl.textContent = msg;
+      toastEl.className = 'toast show ' + type;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toastEl.className = 'toast ' + type; }, 3200);
+    }
+
+    function escapeHTML(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    }
+
+    function getModel(id) { return MODELS.find(m => m.id === id) || MODELS[0]; }
+
+    function modelLabelWithPrice(m) {
+      return `${m.label} — $${m.inPrice}/$${m.outPrice} per Mtok`;
+    }
+
+    function formatCost(c) {
+      if (!c || c < 0.0001) return '$0.00';
+      if (c < 0.01) return `$${c.toFixed(4)}`;
+      return `$${c.toFixed(c < 1 ? 3 : 2)}`;
+    }
+
+    function calcCost(modelId, inTok, outTok) {
+      const m = getModel(modelId);
+      return (inTok / 1e6) * m.inPrice + (outTok / 1e6) * m.outPrice;
+    }
+
+    // ----- view routing --------------------------------------------------
+    function render() {
+      if (!apiKey) {
+        $('onboardView').classList.remove('hidden');
+        $('appView').classList.add('hidden');
+        setTimeout(() => $('keyInput')?.focus(), 50);
+      } else {
+        $('onboardView').classList.add('hidden');
+        $('appView').classList.remove('hidden');
+        renderConvList();
+        renderSettings();
+        renderActiveConv();
+      }
+    }
+
+    // ----- onboarding ----------------------------------------------------
+    $('saveKeyBtn').addEventListener('click', tryStoreKey);
+    $('keyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') tryStoreKey(); });
+    function tryStoreKey() {
+      const v = $('keyInput').value.trim();
+      const err = $('keyError');
+      if (!v.startsWith('sk-ant-')) {
+        err.textContent = "That doesn't look like an Anthropic key. It should start with sk-ant-";
+        err.classList.remove('hidden');
+        return;
+      }
+      err.classList.add('hidden');
+      apiKey = v;
+      localStorage.setItem(KEY_STORAGE, apiKey);
+      toast('Key saved. Ready to chat.', 'success');
+      render();
+    }
+
+    $('resetKeyBtn').addEventListener('click', () => {
+      if (!confirm('Remove your API key from this browser?')) return;
+      localStorage.removeItem(KEY_STORAGE);
+      apiKey = '';
+      render();
+    });
+
+    // ----- settings UI ---------------------------------------------------
+    function renderSettings() {
+      const sel = $('modelSelect');
+      sel.innerHTML = '';
+      MODELS.forEach(m => {
+        const o = document.createElement('option');
+        o.value = m.id;
+        o.textContent = m.label;
+        sel.appendChild(o);
+      });
+      sel.value = settings.model;
+      updateModelPricing();
+
+      $('maxTokensSlider').value = settings.maxTokens;
+      $('maxTokensVal').textContent = settings.maxTokens;
+      $('tempSlider').value = settings.temperature;
+      $('tempVal').textContent = Number(settings.temperature).toFixed(2);
+
+      const tgl = $('thinkingToggle');
+      tgl.classList.toggle('on', !!settings.extendedThinking);
+      const m = getModel(settings.model);
+      $('thinkingRow').style.opacity = m.thinking ? '1' : '0.45';
+      $('thinkingRow').style.pointerEvents = m.thinking ? 'auto' : 'none';
+    }
+
+    function updateModelPricing() {
+      const m = getModel(settings.model);
+      $('modelPricing').textContent = `Input $${m.inPrice}/Mtok · Output $${m.outPrice}/Mtok`;
+    }
+
+    $('modelSelect').addEventListener('change', (e) => {
+      settings.model = e.target.value;
+      saveSettings();
+      renderSettings();
+    });
+    $('maxTokensSlider').addEventListener('input', (e) => {
+      settings.maxTokens = +e.target.value;
+      $('maxTokensVal').textContent = settings.maxTokens;
+      saveSettings();
+    });
+    $('tempSlider').addEventListener('input', (e) => {
+      settings.temperature = +e.target.value;
+      $('tempVal').textContent = (+e.target.value).toFixed(2);
+      saveSettings();
+    });
+    $('thinkingToggle').addEventListener('click', () => {
+      const m = getModel(settings.model);
+      if (!m.thinking) return;
+      settings.extendedThinking = !settings.extendedThinking;
+      $('thinkingToggle').classList.toggle('on', settings.extendedThinking);
+      saveSettings();
+    });
+    $('systemInput').addEventListener('input', (e) => {
+      const c = currentConv();
+      if (c) { c.system = e.target.value; saveConvs(); }
+    });
+
+    // ----- conversation management ---------------------------------------
+    function currentConv() {
+      return conversations.find(c => c.id === activeConvId) || null;
+    }
+
+    function newConversation() {
+      const c = {
+        id: uid(),
+        title: 'New chat',
+        system: '',
+        messages: [],
+        totalCost: 0,
+        createdAt: Date.now(),
+      };
+      conversations.unshift(c);
+      activeConvId = c.id;
+      saveConvs();
+      renderConvList();
+      renderActiveConv();
+      setTimeout(() => $('composerInput').focus(), 30);
+    }
+
+    function deleteConversation(id) {
+      const idx = conversations.findIndex(c => c.id === id);
+      if (idx === -1) return;
+      conversations.splice(idx, 1);
+      if (activeConvId === id) activeConvId = conversations[0]?.id || null;
+      saveConvs();
+      renderConvList();
+      renderActiveConv();
+    }
+
+    function renderConvList() {
+      const list = $('convList');
+      list.innerHTML = '';
+      if (conversations.length === 0) {
+        list.innerHTML = '<div class="text-center text-xs text-slate-400 py-6 px-2">No conversations yet. Click "New chat" to begin.</div>';
+        return;
+      }
+      conversations.forEach(c => {
+        const el = document.createElement('div');
+        el.className = 'conv-item' + (c.id === activeConvId ? ' active' : '');
+        el.innerHTML = `
+          <svg class="w-3.5 h-3.5 flex-shrink-0 opacity-60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span class="conv-title" title="${escapeHTML(c.title)}">${escapeHTML(c.title)}</span>
+          <span class="conv-actions">
+            <button class="conv-icon-btn rename" title="Rename">
+              <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+            </button>
+            <button class="conv-icon-btn danger del" title="Delete">
+              <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
+            </button>
+          </span>
+        `;
+        el.addEventListener('click', (e) => {
+          if (e.target.closest('button')) return;
+          if (streaming) { toast('Wait for current response to finish, or press Esc.'); return; }
+          activeConvId = c.id;
+          renderConvList();
+          renderActiveConv();
+          if (window.innerWidth <= 900) closeSidebar();
+        });
+        el.querySelector('.del').addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (confirm('Delete this conversation?')) deleteConversation(c.id);
+        });
+        el.querySelector('.rename').addEventListener('click', (e) => {
+          e.stopPropagation();
+          startRename(el, c);
+        });
+        list.appendChild(el);
+      });
+    }
+
+    function startRename(itemEl, c) {
+      const titleEl = itemEl.querySelector('.conv-title');
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = c.title;
+      input.className = 'conv-title-input';
+      titleEl.replaceWith(input);
+      input.focus();
+      input.select();
+      const commit = () => {
+        const v = input.value.trim() || 'Untitled';
+        c.title = v;
+        saveConvs();
+        renderConvList();
+        if (c.id === activeConvId) updateChatHeader();
+      };
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') commit();
+        if (e.key === 'Escape') renderConvList();
+      });
+      input.addEventListener('blur', commit);
+    }
+
+    // ----- render conversation -------------------------------------------
+    function renderActiveConv() {
+      const c = currentConv();
+      const thread = $('chatThread');
+      const exportBtn = $('exportBtn');
+      const costBadge = $('costBadge');
+
+      updateChatHeader();
+      $('systemInput').value = c?.system || '';
+
+      if (!c) {
+        exportBtn.classList.add('hidden');
+        costBadge.classList.add('hidden');
+        renderEmptyState();
+        $('sendBtn').disabled = true;
+        return;
+      }
+
+      exportBtn.classList.remove('hidden');
+      if (c.totalCost > 0) {
+        costBadge.classList.remove('hidden');
+        costBadge.textContent = formatCost(c.totalCost) + ' · total';
+      } else {
+        costBadge.classList.add('hidden');
+      }
+
+      if (c.messages.length === 0) {
+        renderEmptyState();
+      } else {
+        thread.innerHTML = '';
+        c.messages.forEach((m, i) => thread.appendChild(buildMessageEl(m, i, c)));
+        thread.scrollTop = thread.scrollHeight;
+      }
+      updateSendButton();
+    }
+
+    function updateChatHeader() {
+      const c = currentConv();
+      $('chatTitle').textContent = c ? c.title : 'New chat';
+    }
+
+    function renderEmptyState() {
+      const thread = $('chatThread');
+      thread.innerHTML = `
+        <div class="empty-state fade-in">
+          <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#d97757] to-[#b8512c] text-white flex items-center justify-center text-3xl font-extrabold shadow-lg shadow-orange-500/20 mb-5">C</div>
+          <h2 class="text-xl font-bold text-slate-900">Start a new chat</h2>
+          <p class="text-sm text-slate-500 mt-1.5 max-w-md">Pick a starting prompt or type your own. Responses stream in real time and your conversation lives only in this browser.</p>
+          <div class="suggest-grid">
+            <button class="suggest-card" data-prompt="Summarize this URL: ">
+              <div class="s-title">Summarize a URL</div>
+              <div class="text-xs text-slate-500">Paste a link, get a tight summary</div>
+            </button>
+            <button class="suggest-card" data-prompt="Refactor this code for clarity and explain what you changed:&#10;&#10;">
+              <div class="s-title">Refactor this code</div>
+              <div class="text-xs text-slate-500">Drop in code, get a cleanup</div>
+            </button>
+            <button class="suggest-card" data-prompt="Explain like I'm five: ">
+              <div class="s-title">Explain like I'm five</div>
+              <div class="text-xs text-slate-500">Plain-English breakdown</div>
+            </button>
+            <button class="suggest-card" data-prompt="Brainstorm 10 ideas for ">
+              <div class="s-title">Brainstorm 10 ideas</div>
+              <div class="text-xs text-slate-500">Quick divergent thinking</div>
+            </button>
+          </div>
+        </div>
+      `;
+      thread.querySelectorAll('.suggest-card').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (!currentConv()) newConversation();
+          const ta = $('composerInput');
+          ta.value = btn.dataset.prompt;
+          ta.focus();
+          ta.setSelectionRange(ta.value.length, ta.value.length);
+          autosize(ta);
+          updateSendButton();
+        });
+      });
+    }
+
+    function buildMessageEl(m, idx, conv) {
+      const row = document.createElement('div');
+      row.className = `msg-row ${m.role} fade-in`;
+      row.dataset.idx = idx;
+
+      const bubble = document.createElement('div');
+      bubble.className = `bubble ${m.role}`;
+
+      if (m.role === 'assistant') {
+        bubble.innerHTML = `<div class="role-label"><span class="claude-mark">C</span> Claude</div>`;
+        if (m.thinking) {
+          bubble.appendChild(buildThinkingBlock(m.thinking));
+        }
+        const content = document.createElement('div');
+        content.className = 'msg-content';
+        content.innerHTML = renderMarkdown(m.content || '');
+        bubble.appendChild(content);
+        attachCodeCopyButtons(content);
+        bubble.appendChild(buildAssistantFooter(m, idx, conv));
+      } else {
+        const content = document.createElement('div');
+        content.className = 'msg-content';
+        content.textContent = m.content || '';
+        bubble.appendChild(content);
+        if (idx === conv.messages.length - 1 || (idx === conv.messages.length - 2 && conv.messages[conv.messages.length - 1]?.role === 'assistant')) {
+          bubble.appendChild(buildUserFooter(idx, conv));
+        }
+      }
+
+      row.appendChild(bubble);
+      return row;
+    }
+
+    function buildThinkingBlock(text) {
+      const det = document.createElement('details');
+      det.className = 'thinking-block';
+      det.innerHTML = `
+        <summary>Thinking</summary>
+        <div class="think-body"></div>
+      `;
+      det.querySelector('.think-body').textContent = text;
+      return det;
+    }
+
+    function buildAssistantFooter(m, idx, conv) {
+      const f = document.createElement('div');
+      f.className = 'msg-footer';
+      const tokens = (m.inputTokens || 0) + (m.outputTokens || 0);
+      const cost = m.cost || 0;
+      f.innerHTML = `
+        <div class="text-[10.5px]">
+          ${m.inputTokens ? `${m.inputTokens} in · ${m.outputTokens || 0} out · <span class="font-semibold text-slate-700">${formatCost(cost)}</span>` : ''}
+        </div>
+        <div class="msg-actions">
+          <button class="msg-action-btn copy-msg" title="Copy">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            Copy
+          </button>
+          ${idx === conv.messages.length - 1 ? `
+            <button class="msg-action-btn regen-btn" title="Regenerate">
+              <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+              Regenerate
+            </button>` : ''}
+        </div>
+      `;
+      f.querySelector('.copy-msg').addEventListener('click', () => {
+        navigator.clipboard.writeText(m.content || '');
+        toast('Copied to clipboard', 'success');
+      });
+      const regen = f.querySelector('.regen-btn');
+      if (regen) regen.addEventListener('click', () => regenerateLast());
+      return f;
+    }
+
+    function buildUserFooter(idx, conv) {
+      const isLast = (idx === conv.messages.length - 1) || (idx === conv.messages.length - 2);
+      if (!isLast) return document.createDocumentFragment();
+      const f = document.createElement('div');
+      f.className = 'msg-footer';
+      f.style.justifyContent = 'flex-end';
+      f.innerHTML = `
+        <div class="msg-actions">
+          <button class="msg-action-btn edit-btn" style="color: rgba(255,255,255,0.85);" title="Edit & regenerate">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+            Edit
+          </button>
+        </div>
+      `;
+      const btn = f.querySelector('.edit-btn');
+      btn.style.background = 'rgba(255,255,255,0.12)';
+      btn.style.borderColor = 'rgba(255,255,255,0.2)';
+      btn.addEventListener('mouseenter', () => { btn.style.background = 'rgba(255,255,255,0.25)'; });
+      btn.addEventListener('mouseleave', () => { btn.style.background = 'rgba(255,255,255,0.12)'; });
+      btn.addEventListener('click', () => editAndRegenerate(idx));
+      return f;
+    }
+
+    // ----- markdown ------------------------------------------------------
+    function renderMarkdown(src) {
+      if (!src) return '';
+      try {
+        marked.setOptions({
+          breaks: true,
+          gfm: true,
+          highlight: (code, lang) => {
+            try {
+              if (lang && hljs.getLanguage(lang)) return hljs.highlight(code, { language: lang }).value;
+              return hljs.highlightAuto(code).value;
+            } catch { return escapeHTML(code); }
+          },
+        });
+        // Sanitize: marked v12 doesn't sanitize, so strip <script> manually
+        const html = marked.parse(src);
+        return html.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gi, '');
+      } catch (e) {
+        return `<p>${escapeHTML(src)}</p>`;
+      }
+    }
+
+    function attachCodeCopyButtons(scope) {
+      scope.querySelectorAll('pre').forEach(pre => {
+        if (pre.querySelector('.code-copy')) return;
+        const btn = document.createElement('button');
+        btn.className = 'code-copy';
+        btn.textContent = 'Copy';
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const code = pre.querySelector('code');
+          navigator.clipboard.writeText(code ? code.innerText : pre.innerText);
+          btn.textContent = 'Copied!';
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+        });
+        pre.appendChild(btn);
+      });
+    }
+
+    // ----- composer ------------------------------------------------------
+    const composerInput = $('composerInput');
+    function autosize(ta) {
+      ta.style.height = 'auto';
+      ta.style.height = Math.min(ta.scrollHeight, 220) + 'px';
+    }
+    composerInput.addEventListener('input', () => { autosize(composerInput); updateSendButton(); });
+    composerInput.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter') && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        handleSend();
+      }
+    });
+    function updateSendButton() {
+      const btn = $('sendBtn');
+      if (streaming) {
+        btn.disabled = false;
+        btn.classList.add('stop');
+        btn.title = 'Stop';
+        btn.innerHTML = `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`;
+      } else {
+        btn.classList.remove('stop');
+        btn.title = 'Send (Ctrl+Enter)';
+        btn.innerHTML = `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>`;
+        btn.disabled = !composerInput.value.trim();
+      }
+    }
+    $('sendBtn').addEventListener('click', () => {
+      if (streaming) stopStream();
+      else handleSend();
+    });
+
+    function handleSend() {
+      const text = composerInput.value.trim();
+      if (!text || streaming) return;
+      if (!currentConv()) newConversation();
+      const c = currentConv();
+      c.messages.push({ role: 'user', content: text });
+      if (c.title === 'New chat') c.title = text.slice(0, 50) + (text.length > 50 ? '…' : '');
+      composerInput.value = '';
+      autosize(composerInput);
+      saveConvs();
+      renderConvList();
+      updateChatHeader();
+      renderActiveConv();
+      streamReply(c);
+    }
+
+    // ----- streaming -----------------------------------------------------
+    async function streamReply(c) {
+      const m = getModel(settings.model);
+      const useThinking = settings.extendedThinking && m.thinking;
+
+      // placeholder assistant message
+      const assistantMsg = {
+        role: 'assistant',
+        content: '',
+        thinking: '',
+        inputTokens: 0,
+        outputTokens: 0,
+        cost: 0,
+        model: settings.model,
+      };
+      c.messages.push(assistantMsg);
+      renderActiveConv();
+
+      const thread = $('chatThread');
+      const rows = thread.querySelectorAll('.msg-row');
+      const assistantRow = rows[rows.length - 1];
+      const bubble = assistantRow.querySelector('.bubble');
+      // We'll re-render this bubble's content as it streams
+      let contentEl = bubble.querySelector('.msg-content');
+      let thinkBlock = bubble.querySelector('.thinking-block');
+      let thinkBody = thinkBlock?.querySelector('.think-body') || null;
+      contentEl.innerHTML = '<span class="stream-cursor"></span>';
+
+      streaming = true;
+      autoScroll = true;
+      updateSendButton();
+      $('composerStatus').textContent = 'Generating…';
+
+      abortCtrl = new AbortController();
+
+      // build message history (exclude the empty placeholder we just pushed)
+      const history = c.messages
+        .slice(0, -1)
+        .filter(x => x.role === 'user' || (x.role === 'assistant' && x.content))
+        .map(x => ({ role: x.role, content: x.content }));
+
+      const body = {
+        model: settings.model,
+        max_tokens: settings.maxTokens,
+        temperature: settings.temperature,
+        messages: history,
+        stream: true,
+      };
+      if (c.system && c.system.trim()) body.system = c.system.trim();
+      if (useThinking) {
+        body.thinking = { type: 'enabled', budget_tokens: 4000 };
+        // API requires temperature: 1 with extended thinking
+        body.temperature = 1;
+      }
+
+      let inputTokens = 0;
+      let outputTokens = 0;
+      let textBuf = '';
+      let thinkBuf = '';
+
+      try {
+        const res = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': apiKey,
+            'anthropic-version': '2023-06-01',
+            'anthropic-dangerous-direct-browser-access': 'true',
+          },
+          body: JSON.stringify(body),
+          signal: abortCtrl.signal,
+        });
+
+        if (!res.ok) {
+          let errText = '';
+          try { errText = await res.text(); } catch {}
+          let errJson; try { errJson = JSON.parse(errText); } catch {}
+          const errMsg = errJson?.error?.message || errText || `HTTP ${res.status}`;
+          if (res.status === 401) {
+            toast('API key invalid. Please re-enter.', 'error');
+            localStorage.removeItem(KEY_STORAGE);
+            apiKey = '';
+            // Remove failed placeholder
+            c.messages.pop();
+            saveConvs();
+            streaming = false;
+            updateSendButton();
+            $('composerStatus').textContent = '';
+            render();
+            return;
+          }
+          if (res.status === 429) {
+            const ra = res.headers.get('retry-after');
+            toast(`Rate limited${ra ? `, retry in ${ra}s` : ''}. ${errMsg}`, 'error');
+          } else {
+            toast(`Error: ${errMsg.slice(0, 200)}`, 'error');
+          }
+          // Remove failed placeholder
+          c.messages.pop();
+          saveConvs();
+          streaming = false;
+          updateSendButton();
+          $('composerStatus').textContent = '';
+          renderActiveConv();
+          return;
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const events = buffer.split('\n\n');
+          buffer = events.pop() || '';
+
+          for (const evt of events) {
+            const lines = evt.split('\n');
+            for (const line of lines) {
+              if (!line.startsWith('data:')) continue;
+              const data = line.slice(5).trim();
+              if (!data || data === '[DONE]') continue;
+              let json;
+              try { json = JSON.parse(data); } catch { continue; }
+
+              if (json.type === 'message_start' && json.message?.usage) {
+                inputTokens = json.message.usage.input_tokens || 0;
+                outputTokens = json.message.usage.output_tokens || 0;
+              } else if (json.type === 'content_block_start') {
+                if (json.content_block?.type === 'thinking') {
+                  if (!thinkBlock) {
+                    thinkBlock = buildThinkingBlock('');
+                    thinkBlock.open = true;
+                    contentEl.before(thinkBlock);
+                    thinkBody = thinkBlock.querySelector('.think-body');
+                  }
+                }
+              } else if (json.type === 'content_block_delta') {
+                if (json.delta?.type === 'text_delta') {
+                  textBuf += json.delta.text || '';
+                  contentEl.innerHTML = renderMarkdown(textBuf) + '<span class="stream-cursor"></span>';
+                  attachCodeCopyButtons(contentEl);
+                  maybeAutoScroll();
+                } else if (json.delta?.type === 'thinking_delta') {
+                  thinkBuf += json.delta.thinking || '';
+                  if (!thinkBlock) {
+                    thinkBlock = buildThinkingBlock('');
+                    thinkBlock.open = true;
+                    contentEl.before(thinkBlock);
+                    thinkBody = thinkBlock.querySelector('.think-body');
+                  }
+                  thinkBody.textContent = thinkBuf;
+                  maybeAutoScroll();
+                }
+              } else if (json.type === 'message_delta') {
+                if (json.usage?.output_tokens != null) outputTokens = json.usage.output_tokens;
+                if (json.usage?.input_tokens != null) inputTokens = json.usage.input_tokens || inputTokens;
+                // live cost update
+                assistantMsg.inputTokens = inputTokens;
+                assistantMsg.outputTokens = outputTokens;
+                assistantMsg.cost = calcCost(settings.model, inputTokens, outputTokens);
+              } else if (json.type === 'message_stop') {
+                // done; loop will exit when reader is done
+              } else if (json.type === 'error') {
+                throw new Error(json.error?.message || 'Stream error');
+              }
+            }
+          }
+        }
+
+        // Finalize
+        assistantMsg.content = textBuf;
+        assistantMsg.thinking = thinkBuf || '';
+        assistantMsg.inputTokens = inputTokens;
+        assistantMsg.outputTokens = outputTokens;
+        assistantMsg.cost = calcCost(settings.model, inputTokens, outputTokens);
+        c.totalCost = (c.totalCost || 0) + assistantMsg.cost;
+
+        // collapse thinking block on finish
+        if (thinkBlock) thinkBlock.open = false;
+
+        // Replace streaming markup with final clean render
+        contentEl.innerHTML = renderMarkdown(textBuf);
+        attachCodeCopyButtons(contentEl);
+
+        // Replace footer (now we know final tokens)
+        const oldFooter = bubble.querySelector('.msg-footer');
+        if (oldFooter) oldFooter.remove();
+        const idx = c.messages.length - 1;
+        bubble.appendChild(buildAssistantFooter(assistantMsg, idx, c));
+
+        saveConvs();
+        renderConvList();
+        const cb = $('costBadge');
+        cb.classList.remove('hidden');
+        cb.textContent = formatCost(c.totalCost) + ' · total';
+      } catch (err) {
+        if (err.name === 'AbortError') {
+          // user-cancelled — keep partial content if any
+          assistantMsg.content = textBuf;
+          assistantMsg.thinking = thinkBuf || '';
+          assistantMsg.inputTokens = inputTokens;
+          assistantMsg.outputTokens = outputTokens;
+          assistantMsg.cost = calcCost(settings.model, inputTokens, outputTokens);
+          if (assistantMsg.cost) c.totalCost = (c.totalCost || 0) + assistantMsg.cost;
+          if (!textBuf && !thinkBuf) {
+            // nothing produced — remove placeholder
+            c.messages.pop();
+          } else {
+            contentEl.innerHTML = renderMarkdown(textBuf || '_(stopped)_');
+            attachCodeCopyButtons(contentEl);
+            const oldFooter = bubble.querySelector('.msg-footer');
+            if (oldFooter) oldFooter.remove();
+            bubble.appendChild(buildAssistantFooter(assistantMsg, c.messages.length - 1, c));
+          }
+          toast('Stopped.');
+          saveConvs();
+          renderConvList();
+        } else {
+          console.error(err);
+          toast(`Error: ${err.message}`.slice(0, 240), 'error');
+          // remove placeholder if empty
+          if (!textBuf) c.messages.pop();
+          saveConvs();
+          renderActiveConv();
+        }
+      } finally {
+        streaming = false;
+        abortCtrl = null;
+        $('composerStatus').textContent = '';
+        updateSendButton();
+        // Remove cursor in case of any path that left it
+        document.querySelectorAll('.stream-cursor').forEach(e => e.remove());
+      }
+    }
+
+    function stopStream() {
+      if (abortCtrl) abortCtrl.abort();
+    }
+
+    function maybeAutoScroll() {
+      if (!autoScroll) return;
+      const t = $('chatThread');
+      t.scrollTop = t.scrollHeight;
+    }
+    $('chatThread').addEventListener('scroll', () => {
+      const t = $('chatThread');
+      const distFromBottom = t.scrollHeight - t.scrollTop - t.clientHeight;
+      autoScroll = distFromBottom < 80;
+    });
+
+    // ----- edit & regenerate ---------------------------------------------
+    function editAndRegenerate(userIdx) {
+      if (streaming) { toast('Stop the current response first.'); return; }
+      const c = currentConv(); if (!c) return;
+      const userMsg = c.messages[userIdx];
+      if (!userMsg || userMsg.role !== 'user') return;
+      // Remove this user message and everything after
+      const removed = c.messages.splice(userIdx);
+      // refund the cost from removed assistant msgs
+      for (const m of removed) {
+        if (m.role === 'assistant' && m.cost) c.totalCost = Math.max(0, (c.totalCost || 0) - m.cost);
+      }
+      composerInput.value = userMsg.content;
+      autosize(composerInput);
+      composerInput.focus();
+      saveConvs();
+      renderConvList();
+      renderActiveConv();
+      updateSendButton();
+    }
+
+    function regenerateLast() {
+      if (streaming) return;
+      const c = currentConv(); if (!c) return;
+      // remove trailing assistant
+      const last = c.messages[c.messages.length - 1];
+      if (last?.role === 'assistant') {
+        if (last.cost) c.totalCost = Math.max(0, (c.totalCost || 0) - last.cost);
+        c.messages.pop();
+      }
+      saveConvs();
+      renderActiveConv();
+      streamReply(c);
+    }
+
+    // ----- export --------------------------------------------------------
+    $('exportBtn').addEventListener('click', () => {
+      const c = currentConv(); if (!c) return;
+      const lines = [];
+      lines.push(`# ${c.title}`);
+      lines.push('');
+      lines.push(`_Created ${new Date(c.createdAt).toLocaleString()}_`);
+      lines.push(`_Model: ${getModel(c.messages.find(m => m.model)?.model || settings.model).label}_`);
+      lines.push(`_Total cost: ${formatCost(c.totalCost || 0)}_`);
+      if (c.system) {
+        lines.push('');
+        lines.push('## System');
+        lines.push('');
+        lines.push('> ' + c.system.split('\n').join('\n> '));
+      }
+      lines.push('');
+      lines.push('---');
+      lines.push('');
+      c.messages.forEach(m => {
+        if (m.role === 'user') {
+          lines.push('### You');
+        } else {
+          lines.push('### Claude');
+        }
+        lines.push('');
+        if (m.thinking) {
+          lines.push('<details><summary>Thinking</summary>');
+          lines.push('');
+          lines.push('```');
+          lines.push(m.thinking);
+          lines.push('```');
+          lines.push('');
+          lines.push('</details>');
+          lines.push('');
+        }
+        lines.push(m.content || '');
+        if (m.role === 'assistant' && (m.inputTokens || m.outputTokens)) {
+          lines.push('');
+          lines.push(`_${m.inputTokens} in · ${m.outputTokens} out · ${formatCost(m.cost || 0)}_`);
+        }
+        lines.push('');
+        lines.push('---');
+        lines.push('');
+      });
+      const blob = new Blob([lines.join('\n')], { type: 'text/markdown' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = (c.title || 'conversation').replace(/[^a-z0-9-_ ]+/gi, '').slice(0, 60) + '.md';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // ----- new chat button -----------------------------------------------
+    $('newChatBtn').addEventListener('click', () => {
+      if (streaming) { toast('Wait for response to finish, or press Esc.'); return; }
+      newConversation();
+      if (window.innerWidth <= 900) closeSidebar();
+    });
+
+    // ----- mobile sidebar ------------------------------------------------
+    function openSidebar() {
+      $('sidebar').classList.add('open');
+      $('sidebarBackdrop').classList.add('show');
+    }
+    function closeSidebar() {
+      $('sidebar').classList.remove('open');
+      $('sidebarBackdrop').classList.remove('show');
+    }
+    $('mobileHamburger').addEventListener('click', openSidebar);
+    $('sidebarBackdrop').addEventListener('click', closeSidebar);
+
+    // ----- keyboard shortcuts --------------------------------------------
+    document.addEventListener('keydown', (e) => {
+      if (!apiKey) return;
+      const meta = e.metaKey || e.ctrlKey;
+      if (meta && e.key === 'k') {
+        e.preventDefault();
+        if (!streaming) newConversation();
+      } else if (meta && e.key === '/') {
+        e.preventDefault();
+        composerInput.focus();
+      } else if (e.key === 'Escape') {
+        if (streaming) { stopStream(); }
+      }
+    });
+
+    // ----- init ----------------------------------------------------------
+    if (apiKey) {
+      if (conversations.length === 0) {
+        // First-time landing into app view — no conversation auto-selected
+        activeConvId = null;
+      } else {
+        activeConvId = conversations[0].id;
+      }
+    }
+    render();
+  </script>
+</body>
+</html>

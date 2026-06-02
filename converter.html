@@ -1,0 +1,1003 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Video Converter — SK Tools</title>
+  <meta name="description" content="Convert WMV, AVI, MOV, MKV, MP4, WebM, FLV, M4V right in your browser. Powered by ffmpeg.wasm. Nothing is uploaded." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%232563eb'/%3E%3Ctext x='50' y='66' font-family='Inter,sans-serif' font-size='52' font-weight='800' fill='white' text-anchor='middle'%3ESK%3C/text%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/sktools.css" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { 50: '#eff6ff', 100: '#dbeafe', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8', 800: '#1e40af' }
+          },
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Page-local styles */
+    .seg {
+      display: inline-flex;
+      background: var(--ink-100);
+      padding: 0.25rem;
+      border-radius: 0.75rem;
+      gap: 0.125rem;
+    }
+    .seg button {
+      padding: 0.5rem 1rem;
+      border-radius: 0.5rem;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--ink-700);
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+    .seg button:hover { color: var(--ink-900); }
+    .seg button.active {
+      background: white;
+      color: var(--brand-700);
+      box-shadow: 0 1px 3px rgba(15,23,42,0.08), 0 2px 6px rgba(15,23,42,0.04);
+    }
+
+    .fmt-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 0.6rem;
+    }
+    .fmt-card {
+      cursor: pointer;
+      padding: 0.85rem 0.85rem;
+      border-radius: 0.85rem;
+      border: 1.5px solid var(--ink-100);
+      background: white;
+      transition: all 0.15s ease;
+      text-align: left;
+    }
+    .fmt-card:hover { border-color: var(--brand-500); transform: translateY(-1px); }
+    .fmt-card.active {
+      border-color: var(--brand-600);
+      background: linear-gradient(135deg, var(--brand-50), white);
+      box-shadow: 0 0 0 3px rgba(37,99,235,0.12);
+    }
+    .fmt-card .fmt-name { font-weight: 700; font-size: 0.95rem; color: var(--ink-900); }
+    .fmt-card .fmt-sub { font-size: 0.7rem; color: var(--ink-500); margin-top: 2px; line-height: 1.3; }
+
+    /* File row */
+    .file-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 0.75rem;
+      padding: 0.9rem 1rem;
+      background: white;
+      border: 1px solid var(--ink-100);
+      border-radius: 0.85rem;
+      align-items: center;
+      transition: border-color 0.15s ease;
+    }
+    .file-row:hover { border-color: var(--ink-300); }
+    .file-row.error { border-color: #fecaca; background: #fff5f5; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      letter-spacing: 0.01em;
+    }
+    .badge.queued { background: #f1f5f9; color: #475569; }
+    .badge.converting { background: #dbeafe; color: #1d4ed8; }
+    .badge.done { background: #d1fae5; color: #047857; }
+    .badge.error { background: #fee2e2; color: #b91c1c; }
+    .badge.cancelled { background: #fef3c7; color: #92400e; }
+
+    @keyframes pulse-scale {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.18); }
+      100% { transform: scale(1); }
+    }
+    .pulse { animation: pulse-scale 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+    .icon-btn {
+      width: 32px; height: 32px;
+      border-radius: 0.55rem;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: white;
+      border: 1px solid var(--ink-300);
+      color: var(--ink-700);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .icon-btn:hover { background: var(--ink-50); color: var(--ink-900); }
+    .icon-btn.danger:hover { background: #fee2e2; border-color: #fca5a5; color: #b91c1c; }
+
+    .row-spinner {
+      width: 14px; height: 14px;
+      border: 2px solid rgba(29,78,216,0.2);
+      border-top-color: var(--brand-700);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    /* Full-page drag overlay */
+    .drag-overlay {
+      position: fixed; inset: 0;
+      background: rgba(37, 99, 235, 0.85);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      z-index: 200;
+      display: flex; align-items: center; justify-content: center;
+      flex-direction: column;
+      color: white;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+    .drag-overlay.show { opacity: 1; }
+    .drag-overlay .ring {
+      width: 220px; height: 220px;
+      border: 4px dashed rgba(255,255,255,0.7);
+      border-radius: 2rem;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    details.info {
+      background: white;
+      border: 1px solid var(--ink-100);
+      border-radius: 0.85rem;
+      padding: 0;
+      overflow: hidden;
+    }
+    details.info summary {
+      padding: 1rem 1.25rem;
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--ink-900);
+      list-style: none;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    details.info summary::-webkit-details-marker { display: none; }
+    details.info summary::after {
+      content: '+';
+      font-size: 1.4rem;
+      font-weight: 400;
+      color: var(--ink-500);
+      transition: transform 0.2s ease;
+    }
+    details.info[open] summary::after { transform: rotate(45deg); }
+    details.info .body {
+      padding: 0 1.25rem 1.25rem;
+      color: var(--ink-700);
+      font-size: 0.9rem;
+      line-height: 1.65;
+    }
+    details.info .body p { margin-bottom: 0.6rem; }
+
+    .breadcrumb a:hover { color: var(--brand-700); }
+
+    @media (max-width: 640px) {
+      .file-row {
+        grid-template-columns: 1fr;
+      }
+      .file-row .row-actions {
+        justify-self: start;
+        width: 100%;
+        justify-content: space-between;
+      }
+    }
+
+    /* Loader card */
+    .loader-card {
+      background: linear-gradient(135deg, var(--brand-600), var(--brand-800));
+      color: white;
+      border-radius: 1rem;
+      padding: 1rem 1.25rem;
+      display: flex; align-items: center; gap: 0.85rem;
+    }
+  </style>
+</head>
+<body class="font-sans bg-gradient-to-br from-slate-50 via-blue-50/40 to-indigo-50/30 min-h-screen text-slate-900">
+
+  <!-- Decorative background blobs -->
+  <div class="fixed inset-0 -z-10 overflow-hidden pointer-events-none">
+    <div class="absolute -top-32 -left-32 w-96 h-96 bg-brand-200/30 rounded-full blur-3xl"></div>
+    <div class="absolute top-1/2 -right-40 w-[36rem] h-[36rem] bg-indigo-200/25 rounded-full blur-3xl"></div>
+    <div class="absolute bottom-0 left-1/3 w-96 h-96 bg-sky-200/30 rounded-full blur-3xl"></div>
+  </div>
+
+  <!-- Nav -->
+  <nav class="sticky top-0 z-50 backdrop-blur-md bg-white/70 border-b border-slate-200/60">
+    <div class="max-w-6xl mx-auto px-6 py-3 flex items-center justify-between">
+      <a href="index.html" class="flex items-center gap-2.5 font-bold text-lg">
+        <span class="bg-gradient-to-br from-brand-500 to-brand-700 text-white w-9 h-9 rounded-xl flex items-center justify-center font-extrabold shadow-md shadow-brand-500/30">SK</span>
+        <span>Tools</span>
+      </a>
+      <div class="nav-pills hidden md:flex gap-0.5 text-sm font-medium">
+        <a href="pdf.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">PDF</a>
+        <a href="converter.html" class="px-3 py-2 rounded-lg bg-brand-50 text-brand-700 transition-colors">Video</a>
+        <a href="audio.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Audio</a>
+        <a href="image.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Image</a>
+        <a href="vcf.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">VCF</a>
+        <a href="brutes.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Brutes</a>
+        <a href="calculator.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Calc</a>
+        <a href="claude.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Claude</a>
+      </div>
+      <a href="https://shalomkarr.pages.dev/" target="_blank" rel="noopener" class="hidden sm:inline-flex btn-ghost text-xs">
+        Portfolio →
+      </a>
+    </div>
+  </nav>
+
+  <!-- Hero -->
+  <header class="max-w-5xl mx-auto px-6 pt-10 pb-8">
+    <nav class="breadcrumb text-xs text-slate-500 mb-4 fade-in">
+      <a href="index.html" class="hover:underline">Tools</a>
+      <span class="mx-1.5 text-slate-400">›</span>
+      <span class="text-slate-700 font-medium">Video Converter</span>
+    </nav>
+    <div class="flex items-start gap-4 fade-in">
+      <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white flex items-center justify-center text-3xl shadow-md shadow-brand-500/30 flex-shrink-0">
+        🎬
+      </div>
+      <div>
+        <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight bg-gradient-to-br from-slate-900 to-brand-700 bg-clip-text text-transparent">
+          Video Converter
+        </h1>
+        <p class="mt-2 text-slate-600 text-sm sm:text-base max-w-2xl">
+          Drag in any video — WMV, AVI, MOV, MKV, MP4, WebM, FLV, M4V — and convert it locally with ffmpeg.wasm. Files never leave your browser.
+        </p>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main -->
+  <main class="max-w-5xl mx-auto px-6 pb-16 space-y-6">
+
+    <!-- Drop zone -->
+    <section class="card p-6 fade-in">
+      <div id="dropzone" class="dropzone p-10 sm:p-14 text-center cursor-pointer">
+        <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-brand-50 flex items-center justify-center text-3xl text-brand-700">
+          ⬇️
+        </div>
+        <p class="text-lg font-semibold text-slate-800">Drop videos here</p>
+        <p class="text-sm text-slate-500 mt-1">or <span class="text-brand-700 font-medium underline-offset-2 hover:underline">browse to choose files</span></p>
+        <p class="text-xs text-slate-400 mt-3">WMV · AVI · MOV · MKV · MP4 · WebM · FLV · M4V</p>
+        <input type="file" id="fileInput" class="hidden" multiple accept="video/*,.wmv,.avi,.mov,.mkv,.mp4,.webm,.flv,.m4v" />
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section class="card p-6 fade-in">
+      <h2 class="text-lg font-bold mb-4 flex items-center gap-2">
+        <span class="w-7 h-7 rounded-lg bg-brand-50 text-brand-700 flex items-center justify-center text-sm">⚙️</span>
+        Output settings
+      </h2>
+
+      <div class="space-y-5">
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Format</label>
+          <div class="fmt-grid" id="formatGrid">
+            <!-- formats injected via JS -->
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Quality</label>
+          <div class="seg" id="qualitySeg">
+            <button data-q="small">Small (fast)</button>
+            <button data-q="balanced" class="active">Balanced</button>
+            <button data-q="hq">High quality</button>
+          </div>
+          <p class="text-xs text-slate-500 mt-2" id="qualityHint">Reasonable file size, good visual fidelity.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Engine loader -->
+    <div id="engineLoader" class="loader-card hidden">
+      <div class="spinner"></div>
+      <div class="flex-1">
+        <div class="font-semibold text-sm" id="engineLoaderTitle">Loading converter engine…</div>
+        <div class="text-xs opacity-80 mt-0.5" id="engineLoaderSub">Fetching ffmpeg.wasm (~30 MB). This happens once per session.</div>
+      </div>
+    </div>
+
+    <!-- File queue -->
+    <section id="queueSection" class="card p-6 fade-in hidden">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div>
+          <h2 class="text-lg font-bold flex items-center gap-2">
+            <span class="w-7 h-7 rounded-lg bg-brand-50 text-brand-700 flex items-center justify-center text-sm">📋</span>
+            Files
+          </h2>
+          <p class="text-xs text-slate-500 mt-1" id="queueSummary">0 files</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="btnConvert" class="btn-primary" disabled>Convert all</button>
+          <button id="btnCancel" class="btn-ghost hidden">Cancel</button>
+          <button id="btnClearDone" class="btn-ghost" disabled>Clear done</button>
+          <button id="btnDownloadZip" class="btn-ghost" disabled>Download all (ZIP)</button>
+        </div>
+      </div>
+
+      <div id="etaBar" class="hidden text-xs text-slate-500 mb-3 px-1"></div>
+
+      <div id="fileList" class="space-y-2.5"></div>
+    </section>
+
+    <!-- Info -->
+    <details class="info fade-in">
+      <summary>How does this work?</summary>
+      <div class="body">
+        <p>
+          This page runs <strong>ffmpeg</strong> — the same powerhouse that powers VLC, OBS, and most professional encoding pipelines — compiled to WebAssembly so it executes entirely inside your browser tab.
+        </p>
+        <p>
+          When you drop a file, it's read into memory and handed straight to ffmpeg. <strong>No upload, no server, no telemetry.</strong> If you disconnect your internet after the engine has loaded, conversion still works.
+        </p>
+        <p>
+          The trade-off: because the conversion runs in your browser (single-threaded for compatibility with static hosts), it's slower than a cloud service for very large files. For short clips up to a few hundred MB it's usually fine. For 4K hour-long videos, a desktop ffmpeg install will be much faster.
+        </p>
+        <p>
+          The engine itself (about 30 MB) is downloaded on demand on first conversion and cached by your browser for the rest of the session.
+        </p>
+      </div>
+    </details>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200/60 bg-white/50 backdrop-blur-sm py-10 mt-10">
+    <div class="max-w-6xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <p class="text-sm text-slate-500">
+        Built by <a href="https://shalomkarr.pages.dev/" class="text-brand-700 font-semibold hover:underline">Shalom Karr</a>
+      </p>
+      <p class="text-xs text-slate-400">All processing happens in your browser. Nothing is uploaded, stored, or tracked.</p>
+    </div>
+  </footer>
+
+  <!-- Full-page drag overlay -->
+  <div id="dragOverlay" class="drag-overlay">
+    <div class="ring">🎬</div>
+    <div class="text-2xl font-bold">Drop to add to queue</div>
+    <div class="text-sm opacity-80 mt-1">Any video format works</div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast"></div>
+
+  <!-- Libraries -->
+  <script src="https://unpkg.com/@ffmpeg/ffmpeg@0.11.6/dist/ffmpeg.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+
+  <script>
+  (() => {
+    'use strict';
+
+    // -------- Format catalogue --------
+    const FORMATS = [
+      { id: 'mp4',  label: 'MP4',  sub: 'H.264 · most compatible',     ext: 'mp4',  audioOnly: false },
+      { id: 'webm', label: 'WebM', sub: 'VP9 · web & open standards',  ext: 'webm', audioOnly: false },
+      { id: 'mov',  label: 'MOV',  sub: 'H.264 · Apple QuickTime',     ext: 'mov',  audioOnly: false },
+      { id: 'mkv',  label: 'MKV',  sub: 'H.264 · archival / Matroska', ext: 'mkv',  audioOnly: false },
+      { id: 'mp3',  label: 'MP3',  sub: 'Audio only · 192 kbps',       ext: 'mp3',  audioOnly: true  },
+      { id: 'wav',  label: 'WAV',  sub: 'Audio only · uncompressed',   ext: 'wav',  audioOnly: true  },
+    ];
+
+    // Quality presets → encoder flags per codec family
+    const QUALITY = {
+      small:    { crfH264: 28, crfVP9: 35, label: 'Smaller file, faster conversion.' },
+      balanced: { crfH264: 23, crfVP9: 30, label: 'Reasonable file size, good visual fidelity.' },
+      hq:       { crfH264: 18, crfVP9: 24, label: 'Best visual quality, larger file.' },
+    };
+
+    // -------- State --------
+    const state = {
+      format: localStorage.getItem('sktools.video.format') || 'mp4',
+      quality: localStorage.getItem('sktools.video.quality') || 'balanced',
+      files: [],   // { id, file, status, progress, outBlob, outSize, durationMs }
+      ffmpeg: null,
+      ffmpegLoading: null,
+      converting: false,
+      cancelRequested: false,
+      currentId: null,
+      // for ETA rolling average
+      doneStats: [], // { ms, bytes }
+    };
+
+    // -------- Helpers --------
+    const $ = (sel) => document.querySelector(sel);
+    const fmtBytes = (b) => {
+      if (b == null || isNaN(b)) return '—';
+      if (b < 1024) return b + ' B';
+      if (b < 1048576) return (b/1024).toFixed(1) + ' KB';
+      if (b < 1073741824) return (b/1048576).toFixed(1) + ' MB';
+      return (b/1073741824).toFixed(2) + ' GB';
+    };
+    const fmtTime = (ms) => {
+      if (!isFinite(ms) || ms <= 0) return '—';
+      const s = Math.round(ms / 1000);
+      if (s < 60) return s + 's';
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      if (m < 60) return m + 'm ' + r + 's';
+      const h = Math.floor(m / 60);
+      return h + 'h ' + (m % 60) + 'm';
+    };
+    const sanitizeName = (name) => name.replace(/[^\w.\- ]+/g, '_');
+    const stripExt = (name) => name.replace(/\.[^.]+$/, '');
+    const newId = () => 'f_' + Math.random().toString(36).slice(2, 10);
+
+    let toastTimer;
+    function toast(msg, kind) {
+      const el = $('#toast');
+      el.textContent = msg;
+      el.className = 'toast show' + (kind ? ' ' + kind : '');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.className = 'toast' + (kind ? ' ' + kind : ''); }, 2800);
+    }
+
+    // -------- Format UI --------
+    function renderFormats() {
+      const grid = $('#formatGrid');
+      grid.innerHTML = '';
+      FORMATS.forEach(f => {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'fmt-card' + (state.format === f.id ? ' active' : '');
+        card.dataset.fmt = f.id;
+        card.innerHTML = `<div class="fmt-name">${f.label}</div><div class="fmt-sub">${f.sub}</div>`;
+        card.addEventListener('click', () => {
+          state.format = f.id;
+          localStorage.setItem('sktools.video.format', f.id);
+          renderFormats();
+        });
+        grid.appendChild(card);
+      });
+    }
+
+    function renderQuality() {
+      const seg = $('#qualitySeg');
+      [...seg.querySelectorAll('button')].forEach(b => {
+        b.classList.toggle('active', b.dataset.q === state.quality);
+      });
+      $('#qualityHint').textContent = QUALITY[state.quality].label;
+    }
+    $('#qualitySeg').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-q]');
+      if (!b) return;
+      state.quality = b.dataset.q;
+      localStorage.setItem('sktools.video.quality', state.quality);
+      renderQuality();
+    });
+
+    // -------- File intake --------
+    const dropzone = $('#dropzone');
+    const fileInput = $('#fileInput');
+    dropzone.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => { addFiles(e.target.files); fileInput.value = ''; });
+
+    ['dragenter','dragover'].forEach(ev => {
+      dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
+    });
+    ['dragleave','drop'].forEach(ev => {
+      dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.remove('dragover'); });
+    });
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files);
+    });
+
+    // Full-page drag overlay
+    const overlay = $('#dragOverlay');
+    let dragCounter = 0;
+    window.addEventListener('dragenter', (e) => {
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+      dragCounter++;
+      overlay.classList.add('show');
+    });
+    window.addEventListener('dragover', (e) => { e.preventDefault(); });
+    window.addEventListener('dragleave', () => {
+      dragCounter = Math.max(0, dragCounter - 1);
+      if (dragCounter === 0) overlay.classList.remove('show');
+    });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragCounter = 0;
+      overlay.classList.remove('show');
+      if (e.target.closest('#dropzone')) return; // dropzone handler will take it
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+        addFiles(e.dataTransfer.files);
+      }
+    });
+
+    const ALLOWED_EXT = ['wmv','avi','mov','mkv','mp4','webm','flv','m4v','m2ts','ts','3gp','ogv','mpg','mpeg'];
+
+    function addFiles(fileList) {
+      let added = 0, rejected = 0;
+      [...fileList].forEach(file => {
+        const ext = (file.name.split('.').pop() || '').toLowerCase();
+        const looksVideo = file.type.startsWith('video/') || ALLOWED_EXT.includes(ext);
+        if (!looksVideo) { rejected++; return; }
+        state.files.push({
+          id: newId(),
+          file,
+          status: 'queued',
+          progress: 0,
+          outBlob: null,
+          outSize: null,
+          outName: null,
+          error: null,
+          startedAt: null,
+          finishedAt: null,
+        });
+        added++;
+      });
+      if (added) toast(`Added ${added} file${added>1?'s':''}`, 'success');
+      if (rejected) toast(`${rejected} file${rejected>1?'s':''} skipped (not a video)`, 'error');
+      renderQueue();
+    }
+
+    // -------- Queue rendering --------
+    function renderQueue() {
+      const section = $('#queueSection');
+      const list = $('#fileList');
+      const n = state.files.length;
+      if (n === 0) {
+        section.classList.add('hidden');
+        return;
+      }
+      section.classList.remove('hidden');
+
+      const doneCount = state.files.filter(f => f.status === 'done').length;
+      const queuedCount = state.files.filter(f => f.status === 'queued').length;
+      const errCount = state.files.filter(f => f.status === 'error').length;
+      const parts = [`${n} file${n>1?'s':''}`];
+      if (doneCount) parts.push(`${doneCount} done`);
+      if (queuedCount) parts.push(`${queuedCount} queued`);
+      if (errCount) parts.push(`${errCount} failed`);
+      $('#queueSummary').textContent = parts.join(' · ');
+
+      // Buttons
+      const anyQueued = state.files.some(f => f.status === 'queued');
+      const anyDone = doneCount > 0;
+      $('#btnConvert').disabled = state.converting || !anyQueued;
+      $('#btnConvert').textContent = state.converting ? 'Converting…' : 'Convert all';
+      $('#btnCancel').classList.toggle('hidden', !state.converting);
+      $('#btnClearDone').disabled = !anyDone;
+      $('#btnDownloadZip').disabled = doneCount < 1;
+
+      // Rebuild list (cheap enough for typical queue sizes)
+      list.innerHTML = '';
+      state.files.forEach(f => list.appendChild(renderRow(f)));
+
+      updateEta();
+    }
+
+    function renderRow(f) {
+      const row = document.createElement('div');
+      row.className = 'file-row' + (f.status === 'error' ? ' error' : '');
+      row.dataset.id = f.id;
+
+      const meta = document.createElement('div');
+      meta.className = 'min-w-0';
+
+      const top = document.createElement('div');
+      top.className = 'flex items-center gap-2 flex-wrap';
+
+      const name = document.createElement('div');
+      name.className = 'font-semibold text-sm text-slate-900 truncate';
+      name.style.maxWidth = '100%';
+      name.title = f.file.name;
+      name.textContent = f.file.name;
+
+      const badge = document.createElement('span');
+      badge.className = 'badge ' + f.status;
+      badge.dataset.role = 'badge';
+      if (f.status === 'converting') {
+        badge.innerHTML = `<span class="row-spinner"></span> Converting`;
+      } else {
+        const label = { queued: 'Queued', done: 'Done', error: 'Error', cancelled: 'Cancelled' }[f.status] || f.status;
+        badge.textContent = label;
+      }
+
+      top.appendChild(name);
+      top.appendChild(badge);
+      meta.appendChild(top);
+
+      const sub = document.createElement('div');
+      sub.className = 'text-xs text-slate-500 mt-1 flex flex-wrap gap-x-2 gap-y-0.5';
+      let parts = [fmtBytes(f.file.size)];
+      if (f.outSize != null) parts.push(`→ ${fmtBytes(f.outSize)}`);
+      if (f.status === 'done' && f.startedAt && f.finishedAt) {
+        parts.push(`in ${fmtTime(f.finishedAt - f.startedAt)}`);
+      }
+      if (f.status === 'error' && f.error) {
+        parts.push(`· ${f.error}`);
+      }
+      sub.textContent = parts.join(' · ');
+      meta.appendChild(sub);
+
+      if (f.status === 'converting' || f.status === 'done') {
+        const track = document.createElement('div');
+        track.className = 'progress-track mt-2';
+        const fill = document.createElement('div');
+        fill.className = 'progress-fill';
+        fill.style.width = (f.progress * 100).toFixed(1) + '%';
+        track.appendChild(fill);
+        meta.appendChild(track);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'flex items-center gap-1.5 row-actions';
+
+      if (f.status === 'done' && f.outBlob) {
+        const dl = document.createElement('button');
+        dl.className = 'btn-primary';
+        dl.style.padding = '0.45rem 0.85rem';
+        dl.style.fontSize = '0.8rem';
+        dl.innerHTML = '⬇ Download';
+        dl.addEventListener('click', () => downloadFile(f));
+        actions.appendChild(dl);
+      }
+
+      const rm = document.createElement('button');
+      rm.className = 'icon-btn danger';
+      rm.title = 'Remove';
+      rm.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+      rm.disabled = f.status === 'converting';
+      rm.addEventListener('click', () => removeFile(f.id));
+      actions.appendChild(rm);
+
+      row.appendChild(meta);
+      row.appendChild(actions);
+
+      return row;
+    }
+
+    function updateRowProgress(id, progress) {
+      const row = document.querySelector(`.file-row[data-id="${id}"]`);
+      if (!row) return;
+      const fill = row.querySelector('.progress-fill');
+      if (fill) fill.style.width = (progress * 100).toFixed(1) + '%';
+    }
+
+    function pulseRowBadge(id) {
+      const row = document.querySelector(`.file-row[data-id="${id}"]`);
+      if (!row) return;
+      const badge = row.querySelector('[data-role="badge"]');
+      if (badge) {
+        badge.classList.remove('pulse');
+        // force reflow
+        void badge.offsetWidth;
+        badge.classList.add('pulse');
+      }
+    }
+
+    function removeFile(id) {
+      if (state.currentId === id) return; // can't remove the one in flight
+      state.files = state.files.filter(f => f.id !== id);
+      renderQueue();
+    }
+
+    function downloadFile(f) {
+      if (!f.outBlob) return;
+      const url = URL.createObjectURL(f.outBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = f.outName || (stripExt(f.file.name) + '.' + currentExt());
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    function currentExt() {
+      return FORMATS.find(f => f.id === state.format).ext;
+    }
+
+    // -------- ETA --------
+    function updateEta() {
+      const remaining = state.files.filter(f => f.status === 'queued' || f.status === 'converting');
+      if (!remaining.length || state.doneStats.length === 0) {
+        $('#etaBar').classList.add('hidden');
+        return;
+      }
+      // Rolling average: ms per MB across done files
+      const totalMs = state.doneStats.reduce((a, s) => a + s.ms, 0);
+      const totalMB = state.doneStats.reduce((a, s) => a + (s.bytes / 1048576), 0);
+      if (totalMB <= 0) { $('#etaBar').classList.add('hidden'); return; }
+      const msPerMB = totalMs / totalMB;
+      const remainingMB = remaining.reduce((a, f) => {
+        if (f.status === 'converting') return a + (f.file.size / 1048576) * (1 - f.progress);
+        return a + f.file.size / 1048576;
+      }, 0);
+      const eta = msPerMB * remainingMB;
+      const bar = $('#etaBar');
+      bar.classList.remove('hidden');
+      bar.innerHTML = `<span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-brand-500 animate-pulse"></span> Estimated time remaining: <strong class="text-slate-700">${fmtTime(eta)}</strong></span>`;
+    }
+
+    // -------- ffmpeg loading --------
+    async function ensureFFmpeg() {
+      if (state.ffmpeg) return state.ffmpeg;
+      if (state.ffmpegLoading) return state.ffmpegLoading;
+
+      const loader = $('#engineLoader');
+      loader.classList.remove('hidden');
+
+      state.ffmpegLoading = (async () => {
+        if (typeof FFmpeg === 'undefined' || !FFmpeg.createFFmpeg) {
+          throw new Error('ffmpeg.wasm script failed to load');
+        }
+        const { createFFmpeg } = FFmpeg;
+        const ffmpeg = createFFmpeg({
+          log: false,
+          corePath: 'https://unpkg.com/@ffmpeg/core@0.11.0/dist/ffmpeg-core.js',
+        });
+        await ffmpeg.load();
+        state.ffmpeg = ffmpeg;
+        loader.classList.add('hidden');
+        toast('Converter engine ready', 'success');
+        return ffmpeg;
+      })().catch(err => {
+        loader.classList.add('hidden');
+        state.ffmpegLoading = null;
+        throw err;
+      });
+
+      return state.ffmpegLoading;
+    }
+
+    // -------- Conversion pipeline --------
+    function buildArgs(inputName, outputName, fmtId, qualityId) {
+      const q = QUALITY[qualityId];
+      const fmt = FORMATS.find(f => f.id === fmtId);
+      const args = ['-i', inputName];
+
+      switch (fmt.id) {
+        case 'mp4':
+          args.push(
+            '-c:v', 'libx264', '-preset', qualityId === 'small' ? 'veryfast' : 'fast',
+            '-crf', String(q.crfH264),
+            '-c:a', 'aac', '-b:a', '128k',
+            '-movflags', '+faststart'
+          );
+          break;
+        case 'mov':
+          args.push(
+            '-c:v', 'libx264', '-preset', 'fast',
+            '-crf', String(q.crfH264),
+            '-c:a', 'aac', '-b:a', '128k'
+          );
+          break;
+        case 'mkv':
+          args.push(
+            '-c:v', 'libx264', '-preset', 'fast',
+            '-crf', String(q.crfH264),
+            '-c:a', 'aac', '-b:a', '128k'
+          );
+          break;
+        case 'webm':
+          args.push(
+            '-c:v', 'libvpx-vp9',
+            '-crf', String(q.crfVP9), '-b:v', '0',
+            '-deadline', qualityId === 'small' ? 'realtime' : 'good',
+            '-cpu-used', qualityId === 'small' ? '5' : '2',
+            '-c:a', 'libopus', '-b:a', '128k'
+          );
+          break;
+        case 'mp3':
+          args.push('-vn', '-acodec', 'libmp3lame', '-ab', '192k');
+          break;
+        case 'wav':
+          args.push('-vn', '-acodec', 'pcm_s16le', '-ar', '44100');
+          break;
+      }
+      args.push(outputName);
+      return args;
+    }
+
+    async function convertOne(f) {
+      const ffmpeg = state.ffmpeg;
+      const { fetchFile } = FFmpeg;
+
+      const ext = currentExt();
+      const fmt = FORMATS.find(x => x.id === state.format);
+
+      // Safe FS names — keep extension to help demuxer
+      const inExt = (f.file.name.split('.').pop() || 'bin').toLowerCase();
+      const inputName = 'in_' + f.id + '.' + inExt;
+      const outputName = 'out_' + f.id + '.' + ext;
+
+      f.status = 'converting';
+      f.progress = 0;
+      f.startedAt = performance.now();
+      state.currentId = f.id;
+      renderQueue();
+
+      ffmpeg.setProgress(({ ratio }) => {
+        if (typeof ratio === 'number' && isFinite(ratio)) {
+          // ffmpeg ratio can occasionally exceed 1
+          f.progress = Math.max(0, Math.min(1, ratio));
+          updateRowProgress(f.id, f.progress);
+          updateEta();
+        }
+      });
+
+      try {
+        ffmpeg.FS('writeFile', inputName, await fetchFile(f.file));
+      } catch (e) {
+        throw new Error('Failed to load file into engine');
+      }
+
+      const args = buildArgs(inputName, outputName, state.format, state.quality);
+
+      try {
+        await ffmpeg.run(...args);
+      } catch (e) {
+        // try to clean and rethrow
+        try { ffmpeg.FS('unlink', inputName); } catch {}
+        try { ffmpeg.FS('unlink', outputName); } catch {}
+        throw new Error('Conversion failed (unsupported codec or corrupt file)');
+      }
+
+      let data;
+      try {
+        data = ffmpeg.FS('readFile', outputName);
+      } catch (e) {
+        try { ffmpeg.FS('unlink', inputName); } catch {}
+        throw new Error('No output produced');
+      }
+
+      // Cleanup FS
+      try { ffmpeg.FS('unlink', inputName); } catch {}
+      try { ffmpeg.FS('unlink', outputName); } catch {}
+
+      const mimeMap = {
+        mp4: 'video/mp4', mov: 'video/quicktime', mkv: 'video/x-matroska',
+        webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav',
+      };
+      const blob = new Blob([data.buffer], { type: mimeMap[fmt.id] || 'application/octet-stream' });
+
+      f.outBlob = blob;
+      f.outSize = blob.size;
+      f.outName = sanitizeName(stripExt(f.file.name)) + '.' + ext;
+      f.progress = 1;
+      f.status = 'done';
+      f.finishedAt = performance.now();
+
+      state.doneStats.push({ ms: f.finishedAt - f.startedAt, bytes: f.file.size });
+      // keep rolling window small
+      if (state.doneStats.length > 8) state.doneStats.shift();
+
+      state.currentId = null;
+      renderQueue();
+      pulseRowBadge(f.id);
+    }
+
+    async function convertAll() {
+      if (state.converting) return;
+      const queued = state.files.filter(f => f.status === 'queued');
+      if (!queued.length) return;
+
+      state.converting = true;
+      state.cancelRequested = false;
+      renderQueue();
+
+      try {
+        await ensureFFmpeg();
+      } catch (e) {
+        state.converting = false;
+        renderQueue();
+        toast('Failed to load engine: ' + (e.message || e), 'error');
+        return;
+      }
+
+      let successes = 0, errors = 0;
+      for (const f of queued) {
+        if (state.cancelRequested) {
+          f.status = 'cancelled';
+          continue;
+        }
+        try {
+          await convertOne(f);
+          successes++;
+        } catch (e) {
+          f.status = 'error';
+          f.error = (e && e.message) ? e.message : String(e);
+          state.currentId = null;
+          errors++;
+          renderQueue();
+        }
+      }
+
+      state.converting = false;
+      state.cancelRequested = false;
+      renderQueue();
+
+      if (successes && !errors) {
+        toast(`Converted ${successes} file${successes>1?'s':''}`, 'success');
+      } else if (successes && errors) {
+        toast(`${successes} converted · ${errors} failed`, 'error');
+      } else if (errors) {
+        toast(`Conversion failed (${errors})`, 'error');
+      }
+    }
+
+    function cancelConversion() {
+      if (!state.converting) return;
+      state.cancelRequested = true;
+      // Cancellation takes effect after the current file finishes; ffmpeg.wasm 0.11 has no clean abort.
+      toast('Will stop after current file…');
+      // Mark all still-queued files as cancelled for clarity
+      state.files.forEach(f => {
+        if (f.status === 'queued') f.status = 'cancelled';
+      });
+      renderQueue();
+    }
+
+    async function downloadZip() {
+      const done = state.files.filter(f => f.status === 'done' && f.outBlob);
+      if (!done.length) return;
+      if (typeof JSZip === 'undefined') {
+        toast('ZIP library not loaded', 'error');
+        return;
+      }
+      const zip = new JSZip();
+      // Deduplicate names
+      const used = new Set();
+      done.forEach(f => {
+        let name = f.outName;
+        let i = 1;
+        while (used.has(name)) {
+          name = stripExt(f.outName) + ' (' + (++i) + ').' + currentExt();
+        }
+        used.add(name);
+        zip.file(name, f.outBlob);
+      });
+      const blob = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'converted-videos.zip';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    function clearDone() {
+      state.files = state.files.filter(f => f.status !== 'done');
+      renderQueue();
+    }
+
+    // -------- Wire up --------
+    $('#btnConvert').addEventListener('click', convertAll);
+    $('#btnCancel').addEventListener('click', cancelConversion);
+    $('#btnClearDone').addEventListener('click', clearDone);
+    $('#btnDownloadZip').addEventListener('click', downloadZip);
+
+    // Init
+    renderFormats();
+    renderQuality();
+    renderQueue();
+  })();
+  </script>
+</body>
+</html>

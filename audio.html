@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Audio Toolkit — SK Tools</title>
+  <meta name="description" content="Bulk-edit ID3 metadata and transcode between MP3, M4A, WAV, FLAC, OGG, and OPUS — all in your browser." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%232563eb'/%3E%3Ctext x='50' y='66' font-family='Inter,sans-serif' font-size='52' font-weight='800' fill='white' text-anchor='middle'%3ESK%3C/text%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/sktools.css" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { 50: '#eff6ff', 100: '#dbeafe', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8', 800: '#1e40af' }
+          },
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Tabs */
+    .tab-btn {
+      position: relative;
+      padding: 0.75rem 1.25rem;
+      font-weight: 600;
+      font-size: 0.95rem;
+      color: #64748b;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      transition: color 0.2s ease;
+    }
+    .tab-btn:hover { color: #1d4ed8; }
+    .tab-btn.active { color: #1d4ed8; }
+    .tab-underline {
+      position: absolute;
+      bottom: 0;
+      height: 3px;
+      background: linear-gradient(90deg, #3b82f6, #1d4ed8);
+      border-radius: 999px 999px 0 0;
+      transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* Format pill */
+    .fmt-pill {
+      padding: 0.5rem 1rem;
+      border-radius: 0.625rem;
+      border: 1px solid #cbd5e1;
+      background: white;
+      font-weight: 600;
+      font-size: 0.85rem;
+      color: #334155;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .fmt-pill:hover { border-color: #3b82f6; color: #1d4ed8; }
+    .fmt-pill.active {
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: white;
+      border-color: transparent;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+    }
+
+    /* File row */
+    .file-row {
+      display: grid;
+      grid-template-columns: 28px 1.6fr 1.2fr 1.2fr 90px 90px 32px;
+      gap: 0.75rem;
+      align-items: center;
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid #f1f5f9;
+      transition: background 0.15s ease;
+    }
+    .file-row:hover { background: #f8fafc; }
+    .file-row:hover .row-delete { opacity: 1; }
+    .file-row.dragging { opacity: 0.4; }
+    .file-row.drag-over { border-top: 2px solid #3b82f6; }
+    .row-input {
+      width: 100%;
+      padding: 0.4rem 0.6rem;
+      border: 1px solid #e2e8f0;
+      border-radius: 0.5rem;
+      font-size: 0.85rem;
+      background: white;
+      transition: border-color 0.15s ease;
+    }
+    .row-input:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12); }
+    .row-delete {
+      opacity: 0;
+      width: 28px; height: 28px;
+      border-radius: 0.5rem;
+      background: #fef2f2;
+      color: #ef4444;
+      border: none;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 700;
+    }
+    .row-delete:hover { background: #fee2e2; }
+    .row-handle {
+      cursor: grab;
+      color: #94a3b8;
+      user-select: none;
+      text-align: center;
+      font-size: 1rem;
+    }
+    .row-handle:active { cursor: grabbing; }
+    .row-filename {
+      font-size: 0.85rem;
+      color: #475569;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .row-checkbox {
+      width: 16px; height: 16px;
+      accent-color: #2563eb;
+      cursor: pointer;
+    }
+
+    /* Mobile: stack cards */
+    @media (max-width: 720px) {
+      .file-row {
+        grid-template-columns: auto 1fr auto;
+        grid-template-areas:
+          "cb name del"
+          "title title title"
+          "artist artist artist"
+          "album album album"
+          "year track .";
+        gap: 0.5rem;
+        padding: 1rem;
+        border: 1px solid #f1f5f9;
+        border-radius: 0.875rem;
+        margin-bottom: 0.5rem;
+        background: white;
+      }
+      .file-row .row-handle { display: none; }
+      .file-row .row-checkbox-cell { grid-area: cb; }
+      .file-row .row-filename-cell { grid-area: name; }
+      .file-row .row-title-cell { grid-area: title; }
+      .file-row .row-artist-cell { grid-area: artist; }
+      .file-row .row-album-cell { grid-area: album; }
+      .file-row .row-year-cell { grid-area: year; }
+      .file-row .row-track-cell { grid-area: track; }
+      .file-row .row-delete-cell { grid-area: del; }
+      .row-delete { opacity: 1; }
+      .file-row-header { display: none !important; }
+    }
+
+    /* Slider */
+    input[type=range].bitrate-slider {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: linear-gradient(to right, #3b82f6 var(--pct, 50%), #e2e8f0 var(--pct, 50%));
+      outline: none;
+    }
+    input[type=range].bitrate-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 20px; height: 20px;
+      border-radius: 50%;
+      background: white;
+      border: 2px solid #2563eb;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.3);
+    }
+    input[type=range].bitrate-slider::-moz-range-thumb {
+      width: 20px; height: 20px;
+      border-radius: 50%;
+      background: white;
+      border: 2px solid #2563eb;
+      cursor: pointer;
+    }
+
+    /* Sticky action bar */
+    .sticky-bar {
+      position: fixed;
+      bottom: 1rem;
+      left: 50%;
+      transform: translateX(-50%) translateY(150%);
+      background: rgba(15, 23, 42, 0.95);
+      backdrop-filter: blur(8px);
+      color: white;
+      padding: 0.75rem 1.25rem;
+      border-radius: 0.875rem;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+      z-index: 50;
+      transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+      max-width: 95vw;
+    }
+    .sticky-bar.show { transform: translateX(-50%) translateY(0); }
+    .sticky-bar .count {
+      background: rgba(255, 255, 255, 0.15);
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    .sticky-bar button {
+      background: white;
+      color: #1d4ed8;
+      padding: 0.4rem 0.9rem;
+      border-radius: 0.5rem;
+      font-weight: 600;
+      font-size: 0.85rem;
+      border: none;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .sticky-bar button:hover { background: #eff6ff; }
+    .sticky-bar button.ghost {
+      background: transparent;
+      color: white;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+    }
+    .sticky-bar button.ghost:hover { background: rgba(255, 255, 255, 0.1); }
+
+    /* Conv file row */
+    .conv-row {
+      display: grid;
+      grid-template-columns: 1fr 120px 120px 32px;
+      gap: 0.75rem;
+      align-items: center;
+      padding: 0.85rem 1rem;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .conv-row:hover .row-delete { opacity: 1; }
+    .conv-row:last-child { border-bottom: none; }
+    .conv-row .conv-name { font-size: 0.85rem; color: #334155; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .conv-status {
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      text-align: center;
+      width: fit-content;
+    }
+    .conv-status.pending { background: #f1f5f9; color: #64748b; }
+    .conv-status.running { background: #dbeafe; color: #1d4ed8; }
+    .conv-status.done    { background: #d1fae5; color: #065f46; }
+    .conv-status.error   { background: #fee2e2; color: #991b1b; }
+    @media (max-width: 640px) {
+      .conv-row {
+        grid-template-columns: 1fr auto;
+        grid-template-areas:
+          "name del"
+          "progress progress"
+          "status status";
+        gap: 0.4rem;
+      }
+      .conv-row .conv-name { grid-area: name; }
+      .conv-row .conv-progress-cell { grid-area: progress; }
+      .conv-row .conv-status { grid-area: status; }
+      .conv-row .conv-delete-cell { grid-area: del; }
+    }
+
+    .seg-tab {
+      transition: all 0.2s ease;
+    }
+    .empty-state svg { color: #94a3b8; }
+
+    /* hide scrollbar on table area for cleanliness */
+    .file-list { max-height: 60vh; overflow-y: auto; }
+  </style>
+</head>
+<body class="font-sans bg-gradient-to-br from-slate-50 via-blue-50/40 to-indigo-50/30 min-h-screen text-slate-900">
+
+  <!-- Decorative background blobs -->
+  <div class="fixed inset-0 -z-10 overflow-hidden pointer-events-none">
+    <div class="absolute -top-32 -left-32 w-96 h-96 bg-brand-200/30 rounded-full blur-3xl"></div>
+    <div class="absolute top-1/2 -right-40 w-[36rem] h-[36rem] bg-indigo-200/25 rounded-full blur-3xl"></div>
+    <div class="absolute bottom-0 left-1/3 w-96 h-96 bg-sky-200/30 rounded-full blur-3xl"></div>
+  </div>
+
+  <!-- Nav -->
+  <nav class="sticky top-0 z-50 backdrop-blur-md bg-white/70 border-b border-slate-200/60">
+    <div class="max-w-6xl mx-auto px-6 py-3 flex items-center justify-between">
+      <a href="index.html" class="flex items-center gap-2.5 font-bold text-lg">
+        <span class="bg-gradient-to-br from-brand-500 to-brand-700 text-white w-9 h-9 rounded-xl flex items-center justify-center font-extrabold shadow-md shadow-brand-500/30">SK</span>
+        <span>Tools</span>
+      </a>
+      <div class="nav-pills hidden md:flex gap-0.5 text-sm font-medium">
+        <a href="pdf.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">PDF</a>
+        <a href="converter.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Video</a>
+        <a href="audio.html" class="px-3 py-2 rounded-lg bg-brand-50 text-brand-700 transition-colors">Audio</a>
+        <a href="image.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Image</a>
+        <a href="vcf.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">VCF</a>
+        <a href="brutes.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Brutes</a>
+        <a href="calculator.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Calc</a>
+        <a href="claude.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Claude</a>
+      </div>
+      <a href="https://shalomkarr.pages.dev/" target="_blank" rel="noopener" class="hidden sm:inline-flex btn-ghost text-xs">
+        Portfolio →
+      </a>
+    </div>
+  </nav>
+
+  <!-- Hero -->
+  <header class="max-w-6xl mx-auto px-6 pt-10 pb-6">
+    <nav class="text-xs text-slate-500 mb-4 fade-in">
+      <a href="index.html" class="hover:text-brand-700">Tools</a>
+      <span class="mx-1.5">›</span>
+      <span class="text-slate-700 font-medium">Audio Toolkit</span>
+    </nav>
+    <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight bg-gradient-to-br from-slate-900 via-slate-800 to-brand-700 bg-clip-text text-transparent fade-in">
+      Audio Toolkit
+    </h1>
+    <p class="mt-3 text-base sm:text-lg text-slate-600 max-w-2xl fade-in">
+      Bulk-edit ID3 metadata or transcode between formats. Everything runs locally in your browser — your files never leave this tab.
+    </p>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-6 pb-32">
+
+    <!-- Tab control -->
+    <div class="card mb-6 fade-in">
+      <div class="relative px-2 border-b border-slate-100 flex items-center">
+        <button id="tabMetadata" class="tab-btn active">
+          <span class="inline-flex items-center gap-2">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            Metadata Editor
+          </span>
+        </button>
+        <button id="tabTranscode" class="tab-btn">
+          <span class="inline-flex items-center gap-2">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/><path d="M8 12h8M12 8v8"/></svg>
+            Transcoder
+          </span>
+        </button>
+        <div id="tabUnderline" class="tab-underline"></div>
+      </div>
+    </div>
+
+    <!-- ===================== METADATA MODE ===================== -->
+    <section id="metaSection" class="fade-in">
+
+      <!-- Dropzone -->
+      <div id="metaDrop" class="dropzone p-10 text-center cursor-pointer mb-6">
+        <div id="metaEmpty" class="empty-state flex flex-col items-center gap-3">
+          <svg class="w-14 h-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M11 5L6 9H2v6h4l5 4V5z"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/>
+          </svg>
+          <div>
+            <p class="font-semibold text-slate-700">Drop audio files here</p>
+            <p class="text-sm text-slate-500 mt-1">or click to browse</p>
+          </div>
+          <div class="flex flex-wrap justify-center gap-1.5 mt-1">
+            <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">.mp3</span>
+            <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">.m4a</span>
+            <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">.flac</span>
+            <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">.wav</span>
+            <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">.ogg</span>
+          </div>
+        </div>
+        <input type="file" id="metaFileInput" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg" multiple class="hidden" />
+      </div>
+
+      <!-- Bulk apply panel -->
+      <div id="bulkPanel" class="card p-5 mb-5 hidden">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-bold text-slate-800 text-sm uppercase tracking-wide">Bulk apply</h3>
+          <span class="text-xs text-slate-500">Use {n} for track number, {name} for filename</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
+          <input id="bulkTitle" type="text" placeholder="Title pattern (e.g. Track {n})" class="row-input" />
+          <input id="bulkArtist" type="text" placeholder="Artist" class="row-input" />
+          <input id="bulkAlbum" type="text" placeholder="Album" class="row-input" />
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="btnApplyBulk" class="btn-primary text-sm">Apply to selected</button>
+          <button id="btnTitleFromName" class="btn-ghost">Set title from filename</button>
+          <button id="btnNumberTracks" class="btn-ghost">Number tracks 1..N</button>
+          <button id="btnSelectAll" class="btn-ghost">Select all</button>
+        </div>
+      </div>
+
+      <!-- File list -->
+      <div id="metaListWrap" class="card overflow-hidden hidden">
+        <div class="file-row file-row-header bg-slate-50/70 border-b border-slate-200 font-semibold text-xs uppercase tracking-wide text-slate-500">
+          <div></div>
+          <div>File / Title</div>
+          <div>Artist</div>
+          <div>Album</div>
+          <div>Year</div>
+          <div>Track #</div>
+          <div></div>
+        </div>
+        <div id="metaList" class="file-list"></div>
+      </div>
+
+      <!-- Action row -->
+      <div id="metaActions" class="mt-5 flex flex-wrap items-center gap-3 hidden">
+        <button id="btnSaveAll" class="btn-primary">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
+          Save all
+        </button>
+        <button id="btnClear" class="btn-ghost">Clear all</button>
+        <span class="text-sm text-slate-500 ml-auto" id="metaHint">Writing tags supported for MP3. Other formats need the transcoder.</span>
+      </div>
+
+    </section>
+
+    <!-- ===================== TRANSCODER MODE ===================== -->
+    <section id="convSection" class="fade-in hidden">
+
+      <!-- Dropzone -->
+      <div id="convDrop" class="dropzone p-10 text-center cursor-pointer mb-6">
+        <div class="empty-state flex flex-col items-center gap-3">
+          <svg class="w-14 h-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M11 5L6 9H2v6h4l5 4V5z"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/>
+          </svg>
+          <div>
+            <p class="font-semibold text-slate-700">Drop audio or video files here</p>
+            <p class="text-sm text-slate-500 mt-1">Video files will have audio extracted</p>
+          </div>
+        </div>
+        <input type="file" id="convFileInput" accept="audio/*,video/*" multiple class="hidden" />
+      </div>
+
+      <!-- Output format -->
+      <div class="card p-5 mb-5">
+        <div class="mb-4">
+          <h3 class="font-bold text-slate-800 text-sm uppercase tracking-wide mb-3">Output format</h3>
+          <div id="formatPills" class="flex flex-wrap gap-2">
+            <button class="fmt-pill" data-fmt="mp3">MP3</button>
+            <button class="fmt-pill" data-fmt="m4a">M4A (AAC)</button>
+            <button class="fmt-pill" data-fmt="wav">WAV</button>
+            <button class="fmt-pill" data-fmt="flac">FLAC</button>
+            <button class="fmt-pill" data-fmt="ogg">OGG</button>
+            <button class="fmt-pill" data-fmt="opus">OPUS</button>
+          </div>
+        </div>
+
+        <div id="bitrateRow" class="pt-3 border-t border-slate-100">
+          <div class="flex items-center justify-between mb-2">
+            <label class="text-sm font-semibold text-slate-700">Bitrate</label>
+            <span id="bitrateLabel" class="text-sm font-bold text-brand-700">192 kbps</span>
+          </div>
+          <input type="range" id="bitrateSlider" class="bitrate-slider" min="0" max="5" step="1" value="3" />
+          <div class="flex justify-between text-[10px] text-slate-400 mt-1.5 px-0.5">
+            <span>96</span><span>128</span><span>160</span><span>192</span><span>256</span><span>320</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- File list + actions -->
+      <div id="convListWrap" class="card overflow-hidden hidden mb-5">
+        <div id="convList"></div>
+      </div>
+
+      <div id="convActions" class="flex flex-wrap items-center gap-3 hidden">
+        <button id="btnConvertAll" class="btn-primary">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          Convert all
+        </button>
+        <button id="btnDownloadZip" class="btn-ghost" disabled>
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+          Download all as ZIP
+        </button>
+        <button id="btnConvClear" class="btn-ghost">Clear</button>
+        <span id="convStatus" class="text-sm text-slate-500 ml-auto"></span>
+      </div>
+
+    </section>
+
+    <!-- Sticky bar -->
+    <div id="stickyBar" class="sticky-bar">
+      <span class="count" id="stickyCount">0 files</span>
+      <span class="text-sm hidden sm:inline" id="stickyContext">Now editing</span>
+      <button id="stickyAction">Save all</button>
+      <button id="stickyClear" class="ghost">Clear</button>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="toast"></div>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200/60 bg-white/50 backdrop-blur-sm py-10">
+    <div class="max-w-6xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <p class="text-sm text-slate-500">
+        Built by <a href="https://shalomkarr.pages.dev/" class="text-brand-700 font-semibold hover:underline">Shalom Karr</a>
+      </p>
+      <p class="text-xs text-slate-400">All processing happens in your browser. Nothing is uploaded, stored, or tracked.</p>
+    </div>
+  </footer>
+
+  <!-- Libraries -->
+  <script src="https://cdn.jsdelivr.net/npm/music-metadata-browser@2.5.10/dist/index.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/browser-id3-writer@4.4.0/dist/browser-id3-writer.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+
+  <script>
+  // ===================== STATE =====================
+  const state = {
+    mode: 'meta',
+    metaFiles: [],   // {id, file, buf, title, artist, album, year, track, selected, format}
+    convFiles: [],   // {id, file, status, progress, outBlob, outName}
+    fmt: localStorage.getItem('sk_audio_fmt') || 'mp3',
+    bitrate: parseInt(localStorage.getItem('sk_audio_br') || '192', 10),
+    ffmpeg: null,
+    ffmpegLoading: false,
+  };
+  const BITRATES = [96, 128, 160, 192, 256, 320];
+  const LOSSLESS = new Set(['wav', 'flac']);
+  let nextId = 1;
+  const newId = () => 'f' + (nextId++);
+
+  // ===================== UTILITIES =====================
+  const $ = id => document.getElementById(id);
+
+  function showToast(msg, type = '') {
+    const t = $('toast');
+    t.textContent = msg;
+    t.className = 'toast show ' + type;
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => t.classList.remove('show'), 2800);
+  }
+
+  function titleCase(s) {
+    return s.replace(/\w\S*/g, w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+  }
+
+  function stripExt(name) {
+    const i = name.lastIndexOf('.');
+    return i > 0 ? name.slice(0, i) : name;
+  }
+
+  function getExt(name) {
+    const i = name.lastIndexOf('.');
+    return i > 0 ? name.slice(i + 1).toLowerCase() : '';
+  }
+
+  function safeName(s) {
+    return s.replace(/[\\/:*?"<>|]/g, '_').slice(0, 200);
+  }
+
+  function fmtFromMime(file) {
+    const ext = getExt(file.name);
+    if (['mp3','m4a','flac','wav','ogg','aac','opus'].includes(ext)) return ext;
+    if (file.type.includes('mpeg')) return 'mp3';
+    if (file.type.includes('mp4') || file.type.includes('aac')) return 'm4a';
+    return ext || 'mp3';
+  }
+
+  // ===================== TABS =====================
+  function moveUnderline() {
+    const active = document.querySelector('.tab-btn.active');
+    const u = $('tabUnderline');
+    if (!active) return;
+    u.style.left = active.offsetLeft + 'px';
+    u.style.width = active.offsetWidth + 'px';
+  }
+  function setMode(mode) {
+    state.mode = mode;
+    $('tabMetadata').classList.toggle('active', mode === 'meta');
+    $('tabTranscode').classList.toggle('active', mode === 'conv');
+    $('metaSection').classList.toggle('hidden', mode !== 'meta');
+    $('convSection').classList.toggle('hidden', mode !== 'conv');
+    moveUnderline();
+    updateStickyBar();
+  }
+  $('tabMetadata').onclick = () => setMode('meta');
+  $('tabTranscode').onclick = () => setMode('conv');
+  window.addEventListener('load', moveUnderline);
+  window.addEventListener('resize', moveUnderline);
+
+  // ===================== DROPZONE HELPERS =====================
+  function wireDropzone(zoneId, inputId, handler) {
+    const zone = $(zoneId), input = $(inputId);
+    zone.onclick = () => input.click();
+    input.onchange = e => { handler([...e.target.files]); input.value = ''; };
+    ['dragenter','dragover'].forEach(evt => zone.addEventListener(evt, e => {
+      e.preventDefault(); zone.classList.add('dragover');
+    }));
+    ['dragleave','drop'].forEach(evt => zone.addEventListener(evt, e => {
+      e.preventDefault(); zone.classList.remove('dragover');
+    }));
+    zone.addEventListener('drop', e => {
+      const items = e.dataTransfer.files;
+      if (items && items.length) handler([...items]);
+    });
+  }
+
+  // ===================== METADATA MODE =====================
+  wireDropzone('metaDrop', 'metaFileInput', addMetaFiles);
+
+  async function addMetaFiles(files) {
+    const valid = files.filter(f => /\.(mp3|m4a|flac|wav|ogg|aac)$/i.test(f.name) || /^audio\//.test(f.type));
+    if (!valid.length) { showToast('No supported audio files found', 'error'); return; }
+
+    let count = 0;
+    for (const file of valid) {
+      const entry = {
+        id: newId(),
+        file,
+        buf: null,
+        title: '',
+        artist: '',
+        album: '',
+        year: '',
+        track: '',
+        selected: true,
+        format: fmtFromMime(file),
+      };
+      state.metaFiles.push(entry);
+      count++;
+      // Async read tags
+      readTags(entry);
+    }
+    renderMetaList();
+    showToast(`Loaded ${count} track${count===1?'':'s'}`, 'success');
+  }
+
+  async function readTags(entry) {
+    try {
+      if (!window.musicMetadataBrowser) return;
+      const meta = await window.musicMetadataBrowser.parseBlob(entry.file);
+      const c = meta.common || {};
+      entry.title = c.title || '';
+      entry.artist = c.artist || '';
+      entry.album = c.album || '';
+      entry.year = c.year ? String(c.year) : '';
+      entry.track = c.track && c.track.no ? String(c.track.no) : '';
+      // Update inputs in place
+      const row = document.querySelector(`[data-id="${entry.id}"]`);
+      if (row) {
+        const ins = row.querySelectorAll('input.row-input');
+        if (ins[0] && !ins[0].dataset.dirty) ins[0].value = entry.title;
+        if (ins[1] && !ins[1].dataset.dirty) ins[1].value = entry.artist;
+        if (ins[2] && !ins[2].dataset.dirty) ins[2].value = entry.album;
+        if (ins[3] && !ins[3].dataset.dirty) ins[3].value = entry.year;
+        if (ins[4] && !ins[4].dataset.dirty) ins[4].value = entry.track;
+      }
+    } catch (e) {
+      console.warn('Tag read failed:', entry.file.name, e);
+    }
+  }
+
+  function renderMetaList() {
+    const list = $('metaList');
+    list.innerHTML = '';
+    state.metaFiles.forEach((entry, idx) => {
+      const row = document.createElement('div');
+      row.className = 'file-row';
+      row.dataset.id = entry.id;
+      row.draggable = true;
+      row.innerHTML = `
+        <div class="row-checkbox-cell" style="display:flex;align-items:center;justify-content:center;">
+          <input type="checkbox" class="row-checkbox" ${entry.selected ? 'checked' : ''} title="Select" />
+        </div>
+        <div class="row-filename-cell">
+          <input class="row-input row-title" placeholder="Title" value="${escapeHtml(entry.title)}" />
+          <div class="row-filename mt-1" title="${escapeHtml(entry.file.name)}">${escapeHtml(entry.file.name)} · ${(entry.file.size/1024/1024).toFixed(2)} MB</div>
+        </div>
+        <div class="row-artist-cell"><input class="row-input row-artist" placeholder="Artist" value="${escapeHtml(entry.artist)}" /></div>
+        <div class="row-album-cell"><input class="row-input row-album" placeholder="Album" value="${escapeHtml(entry.album)}" /></div>
+        <div class="row-year-cell"><input class="row-input row-year" placeholder="Year" value="${escapeHtml(entry.year)}" /></div>
+        <div class="row-track-cell"><input class="row-input row-track" placeholder="#" value="${escapeHtml(entry.track)}" /></div>
+        <div class="row-delete-cell"><button class="row-delete" title="Remove">×</button></div>
+      `;
+      // wire up
+      const cb = row.querySelector('.row-checkbox');
+      cb.onchange = () => { entry.selected = cb.checked; updateStickyBar(); };
+      const tIn = row.querySelector('.row-title');
+      const aIn = row.querySelector('.row-artist');
+      const lIn = row.querySelector('.row-album');
+      const yIn = row.querySelector('.row-year');
+      const nIn = row.querySelector('.row-track');
+      tIn.oninput = () => { entry.title = tIn.value; tIn.dataset.dirty = '1'; };
+      aIn.oninput = () => { entry.artist = aIn.value; aIn.dataset.dirty = '1'; };
+      lIn.oninput = () => { entry.album = lIn.value; lIn.dataset.dirty = '1'; };
+      yIn.oninput = () => { entry.year = yIn.value; yIn.dataset.dirty = '1'; };
+      nIn.oninput = () => { entry.track = nIn.value; nIn.dataset.dirty = '1'; };
+      row.querySelector('.row-delete').onclick = () => {
+        state.metaFiles = state.metaFiles.filter(f => f.id !== entry.id);
+        renderMetaList();
+        showToast('Removed', '');
+      };
+
+      // Drag handlers
+      row.addEventListener('dragstart', e => {
+        row.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', entry.id);
+      });
+      row.addEventListener('dragend', () => {
+        row.classList.remove('dragging');
+        document.querySelectorAll('.file-row').forEach(r => r.classList.remove('drag-over'));
+      });
+      row.addEventListener('dragover', e => {
+        e.preventDefault();
+        row.classList.add('drag-over');
+      });
+      row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
+      row.addEventListener('drop', e => {
+        e.preventDefault();
+        const fromId = e.dataTransfer.getData('text/plain');
+        if (fromId && fromId !== entry.id) reorder(fromId, entry.id);
+      });
+
+      list.appendChild(row);
+    });
+
+    const has = state.metaFiles.length > 0;
+    $('metaListWrap').classList.toggle('hidden', !has);
+    $('bulkPanel').classList.toggle('hidden', !has);
+    $('metaActions').classList.toggle('hidden', !has);
+    $('metaEmpty').classList.toggle('hidden', false);
+    updateStickyBar();
+  }
+
+  function escapeHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function reorder(fromId, toId) {
+    const fromIdx = state.metaFiles.findIndex(f => f.id === fromId);
+    const toIdx = state.metaFiles.findIndex(f => f.id === toId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const [moved] = state.metaFiles.splice(fromIdx, 1);
+    state.metaFiles.splice(toIdx, 0, moved);
+    renderMetaList();
+  }
+
+  // Bulk actions
+  $('btnApplyBulk').onclick = () => {
+    const t = $('bulkTitle').value;
+    const a = $('bulkArtist').value;
+    const l = $('bulkAlbum').value;
+    let n = 0;
+    let counter = 1;
+    state.metaFiles.forEach((f, i) => {
+      if (!f.selected) return;
+      if (t) {
+        f.title = t.replace(/\{n\}/g, String(counter).padStart(2,'0')).replace(/\{name\}/g, stripExt(f.file.name));
+      }
+      if (a) f.artist = a;
+      if (l) f.album = l;
+      counter++;
+      n++;
+    });
+    renderMetaList();
+    showToast(`Applied to ${n} track${n===1?'':'s'}`, 'success');
+  };
+  $('btnTitleFromName').onclick = () => {
+    let n = 0;
+    state.metaFiles.forEach(f => {
+      if (!f.selected) return;
+      const base = stripExt(f.file.name).replace(/[_\-]+/g, ' ').replace(/\s+/g, ' ').trim();
+      f.title = titleCase(base);
+      n++;
+    });
+    renderMetaList();
+    showToast(`Set title for ${n} track${n===1?'':'s'}`, 'success');
+  };
+  $('btnNumberTracks').onclick = () => {
+    let i = 1;
+    state.metaFiles.forEach(f => {
+      if (!f.selected) return;
+      f.track = String(i++);
+    });
+    renderMetaList();
+    showToast('Numbered tracks', 'success');
+  };
+  $('btnSelectAll').onclick = () => {
+    const allOn = state.metaFiles.every(f => f.selected);
+    state.metaFiles.forEach(f => f.selected = !allOn);
+    renderMetaList();
+  };
+  $('btnClear').onclick = () => {
+    if (!state.metaFiles.length) return;
+    state.metaFiles = [];
+    renderMetaList();
+    showToast('Cleared', '');
+  };
+
+  // Save all
+  $('btnSaveAll').onclick = saveAllTags;
+
+  async function saveAllTags() {
+    const btn = $('btnSaveAll');
+    btn.disabled = true;
+    let mp3Count = 0, skipCount = 0, failCount = 0;
+    for (const entry of state.metaFiles) {
+      const ext = getExt(entry.file.name);
+      if (ext !== 'mp3') { skipCount++; continue; }
+      try {
+        const buf = await entry.file.arrayBuffer();
+        const writer = new ID3Writer(buf);
+        if (entry.title) writer.setFrame('TIT2', entry.title);
+        if (entry.artist) writer.setFrame('TPE1', [entry.artist]);
+        if (entry.album) writer.setFrame('TALB', entry.album);
+        if (entry.year) writer.setFrame('TYER', parseInt(entry.year, 10) || 0);
+        if (entry.track) writer.setFrame('TRCK', String(entry.track));
+        writer.addTag();
+        const blob = writer.getBlob();
+        downloadBlob(blob, entry.file.name);
+        mp3Count++;
+      } catch (e) {
+        console.error(e);
+        failCount++;
+      }
+    }
+    btn.disabled = false;
+    let msg = `Saved ${mp3Count} MP3${mp3Count===1?'':'s'}`;
+    if (skipCount) msg += ` · ${skipCount} non-MP3 skipped`;
+    if (failCount) msg += ` · ${failCount} failed`;
+    showToast(msg, failCount ? 'error' : 'success');
+    if (skipCount && !mp3Count) {
+      showToast('Use the Transcoder tab to convert non-MP3 files first', '');
+    }
+  }
+
+  function downloadBlob(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 200);
+  }
+
+  // ===================== TRANSCODER MODE =====================
+  wireDropzone('convDrop', 'convFileInput', addConvFiles);
+
+  function addConvFiles(files) {
+    const valid = files.filter(f => /^(audio|video)\//.test(f.type) || /\.(mp3|m4a|flac|wav|ogg|aac|opus|mp4|mkv|avi|mov|webm|wma|wmv)$/i.test(f.name));
+    if (!valid.length) { showToast('No supported files', 'error'); return; }
+    valid.forEach(file => {
+      state.convFiles.push({
+        id: newId(),
+        file,
+        status: 'pending',
+        progress: 0,
+        outBlob: null,
+        outName: null,
+      });
+    });
+    renderConvList();
+    showToast(`Added ${valid.length} file${valid.length===1?'':'s'}`, 'success');
+  }
+
+  function renderConvList() {
+    const list = $('convList');
+    list.innerHTML = '';
+    state.convFiles.forEach(entry => {
+      const row = document.createElement('div');
+      row.className = 'conv-row';
+      row.dataset.id = entry.id;
+      row.innerHTML = `
+        <div class="conv-name" title="${escapeHtml(entry.file.name)}">${escapeHtml(entry.file.name)} <span class="text-xs text-slate-400 ml-1">${(entry.file.size/1024/1024).toFixed(2)} MB</span></div>
+        <div class="conv-progress-cell">
+          <div class="progress-track"><div class="progress-fill" style="width:${entry.progress}%"></div></div>
+        </div>
+        <div class="conv-status ${entry.status}">${labelFor(entry)}</div>
+        <div class="conv-delete-cell"><button class="row-delete" title="Remove">×</button></div>
+      `;
+      row.querySelector('.row-delete').onclick = () => {
+        state.convFiles = state.convFiles.filter(f => f.id !== entry.id);
+        renderConvList();
+      };
+      list.appendChild(row);
+    });
+    const has = state.convFiles.length > 0;
+    $('convListWrap').classList.toggle('hidden', !has);
+    $('convActions').classList.toggle('hidden', !has);
+    updateStickyBar();
+  }
+
+  function labelFor(entry) {
+    if (entry.status === 'pending') return 'Pending';
+    if (entry.status === 'running') return `${Math.round(entry.progress)}%`;
+    if (entry.status === 'done')    return 'Done';
+    if (entry.status === 'error')   return 'Failed';
+    return entry.status;
+  }
+
+  function updateConvRow(entry) {
+    const row = document.querySelector(`.conv-row[data-id="${entry.id}"]`);
+    if (!row) return;
+    row.querySelector('.progress-fill').style.width = entry.progress + '%';
+    const s = row.querySelector('.conv-status');
+    s.className = 'conv-status ' + entry.status;
+    s.textContent = labelFor(entry);
+  }
+
+  // Format pills
+  function renderFmtPills() {
+    document.querySelectorAll('#formatPills .fmt-pill').forEach(p => {
+      p.classList.toggle('active', p.dataset.fmt === state.fmt);
+      p.onclick = () => {
+        state.fmt = p.dataset.fmt;
+        localStorage.setItem('sk_audio_fmt', state.fmt);
+        renderFmtPills();
+      };
+    });
+    $('bitrateRow').style.display = LOSSLESS.has(state.fmt) ? 'none' : 'block';
+  }
+
+  // Bitrate slider
+  function updateBitrateSlider() {
+    const idx = BITRATES.indexOf(state.bitrate);
+    const slider = $('bitrateSlider');
+    slider.value = idx >= 0 ? idx : 3;
+    const pct = (slider.value / 5) * 100;
+    slider.style.setProperty('--pct', pct + '%');
+    $('bitrateLabel').textContent = state.bitrate + ' kbps';
+  }
+  $('bitrateSlider').oninput = e => {
+    state.bitrate = BITRATES[parseInt(e.target.value, 10)];
+    localStorage.setItem('sk_audio_br', state.bitrate);
+    updateBitrateSlider();
+  };
+
+  renderFmtPills();
+  updateBitrateSlider();
+
+  // ffmpeg lazy load
+  async function loadFFmpeg() {
+    if (state.ffmpeg) return state.ffmpeg;
+    if (state.ffmpegLoading) {
+      while (state.ffmpegLoading) await new Promise(r => setTimeout(r, 100));
+      return state.ffmpeg;
+    }
+    state.ffmpegLoading = true;
+    showToast('Loading audio engine...', '');
+    try {
+      await loadScript('https://unpkg.com/@ffmpeg/ffmpeg@0.11.6/dist/ffmpeg.min.js');
+      const { createFFmpeg } = FFmpeg;
+      const ff = createFFmpeg({
+        log: false,
+        corePath: 'https://unpkg.com/@ffmpeg/core@0.11.0/dist/ffmpeg-core.js',
+      });
+      await ff.load();
+      state.ffmpeg = ff;
+      showToast('Audio engine ready', 'success');
+      return ff;
+    } catch (e) {
+      console.error(e);
+      showToast('Failed to load audio engine', 'error');
+      throw e;
+    } finally {
+      state.ffmpegLoading = false;
+    }
+  }
+
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      if ([...document.scripts].some(s => s.src === src)) { resolve(); return; }
+      const s = document.createElement('script');
+      s.src = src; s.onload = () => resolve(); s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  function buildArgs(inputName, outputName) {
+    const fmt = state.fmt;
+    const br = state.bitrate + 'k';
+    const args = ['-i', inputName, '-vn'];
+    switch (fmt) {
+      case 'mp3':  args.push('-c:a', 'libmp3lame', '-b:a', br); break;
+      case 'm4a':  args.push('-c:a', 'aac', '-b:a', br); break;
+      case 'wav':  args.push('-c:a', 'pcm_s16le'); break;
+      case 'flac': args.push('-c:a', 'flac'); break;
+      case 'ogg':  args.push('-c:a', 'libvorbis', '-b:a', br); break;
+      case 'opus': args.push('-c:a', 'libopus', '-b:a', br); break;
+    }
+    args.push(outputName);
+    return args;
+  }
+
+  async function convertOne(entry) {
+    const ff = await loadFFmpeg();
+    const { fetchFile } = FFmpeg;
+    entry.status = 'running'; entry.progress = 0;
+    updateConvRow(entry);
+
+    const inName = 'in_' + entry.id + '.' + (getExt(entry.file.name) || 'bin');
+    const outName = 'out_' + entry.id + '.' + state.fmt;
+    try {
+      ff.FS('writeFile', inName, await fetchFile(entry.file));
+      ff.setProgress(({ ratio }) => {
+        if (typeof ratio === 'number' && ratio >= 0) {
+          entry.progress = Math.min(99, ratio * 100);
+          updateConvRow(entry);
+        }
+      });
+      await ff.run(...buildArgs(inName, outName));
+      const data = ff.FS('readFile', outName);
+      const mime = mimeFor(state.fmt);
+      entry.outBlob = new Blob([data.buffer], { type: mime });
+      entry.outName = safeName(stripExt(entry.file.name)) + '.' + state.fmt;
+      entry.progress = 100;
+      entry.status = 'done';
+      try { ff.FS('unlink', inName); } catch {}
+      try { ff.FS('unlink', outName); } catch {}
+    } catch (e) {
+      console.error(e);
+      entry.status = 'error';
+    }
+    updateConvRow(entry);
+  }
+
+  function mimeFor(fmt) {
+    return {
+      mp3: 'audio/mpeg',
+      m4a: 'audio/mp4',
+      wav: 'audio/wav',
+      flac: 'audio/flac',
+      ogg: 'audio/ogg',
+      opus: 'audio/ogg',
+    }[fmt] || 'application/octet-stream';
+  }
+
+  $('btnConvertAll').onclick = async () => {
+    const btn = $('btnConvertAll');
+    btn.disabled = true;
+    $('convStatus').textContent = 'Converting...';
+    let done = 0, fail = 0;
+    for (const entry of state.convFiles) {
+      if (entry.status === 'done') { done++; continue; }
+      try {
+        await convertOne(entry);
+        if (entry.status === 'done') {
+          done++;
+          downloadBlob(entry.outBlob, entry.outName);
+        } else {
+          fail++;
+        }
+      } catch (e) {
+        fail++;
+      }
+    }
+    btn.disabled = false;
+    $('btnDownloadZip').disabled = !state.convFiles.some(f => f.status === 'done');
+    $('convStatus').textContent = `${done} converted${fail ? ' · ' + fail + ' failed' : ''}`;
+    showToast(`${done} converted${fail ? ', ' + fail + ' failed' : ''}`, fail ? 'error' : 'success');
+  };
+
+  $('btnDownloadZip').onclick = async () => {
+    const zip = new JSZip();
+    let n = 0;
+    state.convFiles.forEach(f => {
+      if (f.status === 'done' && f.outBlob) {
+        zip.file(f.outName, f.outBlob);
+        n++;
+      }
+    });
+    if (!n) { showToast('Nothing to zip yet', 'error'); return; }
+    showToast('Building ZIP...', '');
+    const blob = await zip.generateAsync({ type: 'blob' }, m => {
+      // could update a progress indicator here
+    });
+    downloadBlob(blob, 'audio-converted.zip');
+    showToast(`Downloaded ${n} files as ZIP`, 'success');
+  };
+
+  $('btnConvClear').onclick = () => {
+    if (!state.convFiles.length) return;
+    state.convFiles = [];
+    renderConvList();
+    $('convStatus').textContent = '';
+    $('btnDownloadZip').disabled = true;
+    showToast('Cleared', '');
+  };
+
+  // ===================== STICKY BAR =====================
+  function updateStickyBar() {
+    const bar = $('stickyBar');
+    let count = 0;
+    if (state.mode === 'meta') {
+      count = state.metaFiles.length;
+      $('stickyAction').textContent = 'Save all';
+      $('stickyContext').textContent = 'Now editing';
+    } else {
+      count = state.convFiles.length;
+      $('stickyAction').textContent = 'Convert all';
+      $('stickyContext').textContent = 'Ready to convert';
+    }
+    $('stickyCount').textContent = count + ' file' + (count === 1 ? '' : 's');
+    bar.classList.toggle('show', count > 0);
+  }
+  $('stickyAction').onclick = () => {
+    if (state.mode === 'meta') $('btnSaveAll').click();
+    else $('btnConvertAll').click();
+  };
+  $('stickyClear').onclick = () => {
+    if (state.mode === 'meta') $('btnClear').click();
+    else $('btnConvClear').click();
+  };
+
+  // ===================== KEYBOARD =====================
+  document.addEventListener('keydown', e => {
+    const tag = e.target.tagName;
+    const isInput = tag === 'INPUT' || tag === 'TEXTAREA';
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !isInput) {
+      e.preventDefault();
+      if (state.mode === 'meta' && state.metaFiles.length) {
+        state.metaFiles.forEach(f => f.selected = true);
+        renderMetaList();
+        showToast('Selected all', '');
+      }
+    } else if (e.key === 'Delete' && !isInput) {
+      if (state.mode === 'meta' && state.metaFiles.some(f => f.selected)) {
+        state.metaFiles = state.metaFiles.filter(f => !f.selected);
+        renderMetaList();
+        showToast('Removed selected', '');
+      }
+    } else if (e.key === 'Escape' && !isInput) {
+      if (state.mode === 'meta' && state.metaFiles.length) {
+        state.metaFiles.forEach(f => f.selected = false);
+        renderMetaList();
+      }
+    }
+  });
+
+  // Init
+  setMode('meta');
+  updateStickyBar();
+  </script>
+</body>
+</html>

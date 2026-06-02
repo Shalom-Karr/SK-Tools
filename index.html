@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SK Tools — A unified browser toolkit by Shalom Karr</title>
+  <meta name="description" content="A unified, privacy-first toolbox: PDF editor, video converter, audio toolkit, image utilities, and more — all running entirely in your browser." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%232563eb'/%3E%3Ctext x='50' y='66' font-family='Inter,sans-serif' font-size='52' font-weight='800' fill='white' text-anchor='middle'%3ESK%3C/text%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/sktools.css" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { 50: '#eff6ff', 100: '#dbeafe', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8', 800: '#1e40af' }
+          },
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="font-sans bg-gradient-to-br from-slate-50 via-blue-50/40 to-indigo-50/30 min-h-screen text-slate-900">
+
+  <!-- Decorative background blobs -->
+  <div class="fixed inset-0 -z-10 overflow-hidden pointer-events-none">
+    <div class="absolute -top-32 -left-32 w-96 h-96 bg-brand-200/30 rounded-full blur-3xl"></div>
+    <div class="absolute top-1/2 -right-40 w-[36rem] h-[36rem] bg-indigo-200/25 rounded-full blur-3xl"></div>
+    <div class="absolute bottom-0 left-1/3 w-96 h-96 bg-sky-200/30 rounded-full blur-3xl"></div>
+  </div>
+
+  <!-- Nav -->
+  <nav class="sticky top-0 z-50 backdrop-blur-md bg-white/70 border-b border-slate-200/60">
+    <div class="max-w-6xl mx-auto px-6 py-3 flex items-center justify-between">
+      <a href="index.html" class="flex items-center gap-2.5 font-bold text-lg">
+        <span class="bg-gradient-to-br from-brand-500 to-brand-700 text-white w-9 h-9 rounded-xl flex items-center justify-center font-extrabold shadow-md shadow-brand-500/30">SK</span>
+        <span>Tools</span>
+      </a>
+      <div class="nav-pills hidden md:flex gap-0.5 text-sm font-medium">
+        <a href="pdf.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">PDF</a>
+        <a href="converter.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Video</a>
+        <a href="audio.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Audio</a>
+        <a href="image.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Image</a>
+        <a href="vcf.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">VCF</a>
+        <a href="brutes.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Brutes</a>
+        <a href="calculator.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Calc</a>
+        <a href="claude.html" class="px-3 py-2 rounded-lg text-slate-600 hover:text-brand-700 hover:bg-brand-50 transition-colors">Claude</a>
+      </div>
+      <a href="https://shalomkarr.pages.dev/" target="_blank" rel="noopener" class="hidden sm:inline-flex btn-ghost text-xs">
+        Portfolio →
+      </a>
+    </div>
+  </nav>
+
+  <!-- Hero -->
+  <header class="max-w-6xl mx-auto px-6 pt-16 pb-12 text-center">
+    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-50 border border-brand-100 text-brand-700 text-xs font-semibold mb-6 fade-in">
+      <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+      100% client-side · nothing is uploaded
+    </div>
+    <h1 class="text-5xl sm:text-6xl font-extrabold tracking-tight bg-gradient-to-br from-slate-900 via-slate-800 to-brand-700 bg-clip-text text-transparent fade-in">
+      A toolbox for<br/>everyday workflows.
+    </h1>
+    <p class="mt-6 text-lg sm:text-xl text-slate-600 max-w-2xl mx-auto fade-in">
+      Convert files, edit PDFs, tag audio, resize images — all without a server, an account, or an install. Drag in, get back out.
+    </p>
+    <div class="mt-8 flex flex-wrap justify-center gap-3 fade-in">
+      <a href="#tools" class="btn-primary">Browse tools ↓</a>
+      <a href="https://github.com/Shalom-Karr/SK-Tools" target="_blank" rel="noopener" class="btn-ghost">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58v-2.04c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.74.08-.73.08-.73 1.2.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.66-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.3-.54-1.52.11-3.18 0 0 1.01-.32 3.3 1.23.96-.27 1.98-.4 3-.41 1.02.01 2.04.14 3 .41 2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.25 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.48 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.21.7.83.58A12 12 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
+        View source
+      </a>
+    </div>
+  </header>
+
+  <!-- Tools grid -->
+  <main id="tools" class="max-w-6xl mx-auto px-6 pb-20">
+    <div class="flex items-end justify-between mb-8">
+      <h2 class="text-2xl sm:text-3xl font-bold tracking-tight">Tools</h2>
+      <span class="text-sm text-slate-500">8 tools · more on the way</span>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+      <a href="pdf.html" class="tool-card fade-in">
+        <div class="tool-icon">📄</div>
+        <h3 class="font-bold text-lg mb-1.5">Visual PDF Editor</h3>
+        <p class="text-sm text-slate-600 leading-relaxed">Merge, reorder, rotate, stamp, sign, encrypt. Desktop-class PDF editing in a tab.</p>
+        <div class="mt-4 flex gap-1.5 flex-wrap relative z-10">
+          <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">pdf-lib</span>
+          <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">PDF.js</span>
+        </div>
+      </a>
+
+      <a href="converter.html" class="tool-card fade-in">
+        <div class="tool-icon">🎬</div>
+        <h3 class="font-bold text-lg mb-1.5">Video Converter</h3>
+        <p class="text-sm text-slate-600 leading-relaxed">Batch-convert WMV, AVI, MOV, MKV → MP4 / WebM. Runs ffmpeg in the browser.</p>
+        <div class="mt-4 flex gap-1.5 flex-wrap relative z-10">
+          <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">ffmpeg.wasm</span>
+          <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">JSZip</span>
+        </div>
+      </a>
+
+      <a href="audio.html" class="tool-card fade-in">
+        <div class="tool-icon">🎵</div>
+        <h3 class="font-bold text-lg mb-1.5">Audio Toolkit</h3>
+        <p class="text-sm text-slate-600 leading-relaxed">Bulk-edit ID3 tags, transcode between MP3 / M4A / WAV / FLAC / OGG / OPUS.</p>
+        <div class="mt-4 flex gap-1.5 flex-wrap relative z-10">
+          <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">ffmpeg.wasm</span>
+          <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">music-metadata</span>
+        </div>
+      </a>
+
+      <a href="image.html" class="tool-card fade-in">
+        <div class="tool-icon">🖼️</div>
+        <h3 class="font-bold text-lg mb-1.5">Image Tools</h3>
+        <p class="text-sm text-slate-600 leading-relaxed">Resize, compress, and convert between PNG / JPG / WebP. Batch-ready.</p>
+        <div class="mt-4 flex gap-1.5 flex-wrap relative z-10">
+          <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">Canvas API</span>
+          <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">JSZip</span>
+        </div>
+      </a>
+
+      <a href="vcf.html" class="tool-card fade-in">
+        <div class="tool-icon">📇</div>
+        <h3 class="font-bold text-lg mb-1.5">VCF Splitter</h3>
+        <p class="text-sm text-slate-600 leading-relaxed">Drop a multi-contact .vcf file, get each contact as a separate card.</p>
+        <div class="mt-4 flex gap-1.5 flex-wrap relative z-10">
+          <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">Vanilla JS</span>
+          <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">JSZip</span>
+        </div>
+      </a>
+
+      <a href="brutes.html" class="tool-card fade-in">
+        <div class="tool-icon">🔐</div>
+        <h3 class="font-bold text-lg mb-1.5">Brute Force Demo</h3>
+        <p class="text-sm text-slate-600 leading-relaxed">Educational: watch a 4-digit PIN fall in under a second. Teaches why short codes fail.</p>
+        <div class="mt-4 flex gap-1.5 flex-wrap relative z-10">
+          <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">Vanilla JS</span>
+          <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">Educational</span>
+        </div>
+      </a>
+
+      <a href="calculator.html" class="tool-card fade-in">
+        <div class="tool-icon">🧮</div>
+        <h3 class="font-bold text-lg mb-1.5">Calculator</h3>
+        <p class="text-sm text-slate-600 leading-relaxed">Clean four-function calculator with history, keyboard input, and dark accent.</p>
+        <div class="mt-4 flex gap-1.5 flex-wrap relative z-10">
+          <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">Vanilla JS</span>
+        </div>
+      </a>
+
+      <a href="claude.html" class="tool-card fade-in">
+        <div class="tool-icon">🤖</div>
+        <h3 class="font-bold text-lg mb-1.5">Claude Chat</h3>
+        <p class="text-sm text-slate-600 leading-relaxed">Bring your own Anthropic API key. Streaming chat with the latest Claude models, cost tracking, markdown rendering.</p>
+        <div class="mt-4 flex gap-1.5 flex-wrap relative z-10">
+          <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">BYO key</span>
+          <span class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">SSE streaming</span>
+        </div>
+      </a>
+    </div>
+
+    <!-- Why -->
+    <section class="mt-20">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <div class="card p-6">
+          <div class="w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-600 mb-3 text-xl">🔒</div>
+          <h3 class="font-bold mb-1.5">Privacy by default</h3>
+          <p class="text-sm text-slate-600 leading-relaxed">Files never leave your browser. No upload, no telemetry, no server.</p>
+        </div>
+        <div class="card p-6">
+          <div class="w-10 h-10 rounded-xl bg-amber-50 flex items-center justify-center text-amber-600 mb-3 text-xl">⚡</div>
+          <h3 class="font-bold mb-1.5">Install-free</h3>
+          <p class="text-sm text-slate-600 leading-relaxed">Works on any modern browser. Bookmark and go — no signups, no installs.</p>
+        </div>
+        <div class="card p-6">
+          <div class="w-10 h-10 rounded-xl bg-violet-50 flex items-center justify-center text-violet-600 mb-3 text-xl">🛠️</div>
+          <h3 class="font-bold mb-1.5">Open source</h3>
+          <p class="text-sm text-slate-600 leading-relaxed">Every tool's code is in the repo. Read it, fork it, host it yourself.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200/60 bg-white/50 backdrop-blur-sm py-10">
+    <div class="max-w-6xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <p class="text-sm text-slate-500">
+        Built by <a href="https://shalomkarr.pages.dev/" class="text-brand-700 font-semibold hover:underline">Shalom Karr</a>
+      </p>
+      <p class="text-xs text-slate-400">All processing happens in your browser. Nothing is uploaded, stored, or tracked.</p>
+    </div>
+  </footer>
+
+</body>
+</html>
